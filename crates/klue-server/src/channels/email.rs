@@ -236,7 +236,7 @@ pub async fn send(state: &Arc<State>, mail: Mail) -> Result<(), String> {
     if !settings.username.is_empty() {
         builder = builder.credentials(Credentials::new(settings.username.clone(), state.vault.get(secret::SMTP_PASSWORD).unwrap_or_default()));
     }
-    builder.build().send(message).await.map(|_| ()).map_err(|e| e.to_string())
+    builder.build().send(message).await.map(|_| ()).map_err(|e| once(&e.to_string()))
 }
 
 #[cfg(test)]
@@ -270,5 +270,25 @@ mod tests {
                 std::fs::write(format!("{dir}/report-{tag}.html"), report_mail(&data.accounts, &look, Vec::new()).html.replace("cid:klue-logo", "logo.png")).unwrap();
             }
         }
+    }
+}
+
+/// lettre repeats a prefix ("Connection error: Connection error: …"); said once is enough.
+fn once(text: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in text.split(": ") {
+        if parts.last() != Some(&part) {
+            parts.push(part);
+        }
+    }
+    parts.join(": ")
+}
+
+#[cfg(test)]
+mod once_tests {
+    #[test]
+    fn repeated_prefixes_are_said_once() {
+        assert_eq!(super::once("Connection error: Connection error: received corrupt message"), "Connection error: received corrupt message");
+        assert_eq!(super::once("a: b: a"), "a: b: a");
     }
 }

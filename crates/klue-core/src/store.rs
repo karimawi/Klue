@@ -689,6 +689,11 @@ impl Store {
         &self.dir
     }
 
+    /// The data file itself.
+    pub fn file(&self) -> PathBuf {
+        self.dir.join(DATA_FILE)
+    }
+
     /// A corrupt file is moved aside, not overwritten.
     pub fn load(&self) -> AppData {
         let path = self.dir.join(DATA_FILE);
@@ -812,6 +817,35 @@ impl Secrets {
 
     pub fn load_index(&self) -> Vec<VaultAccount> {
         read_entry(INDEX_USER).ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+    }
+
+    /// Another secret by name, such as a Klue Server key. Names have a colon in front, so
+    /// they never meet a line's entry.
+    pub fn get_named(&self, name: &str) -> Option<String> {
+        let user = format!(":{name}");
+        if let Some(v) = self.memory.lock().ok().and_then(|m| m.get(&user).cloned()) {
+            return Some(v);
+        }
+        read_entry(&user).ok()
+    }
+
+    /// Returns `false` when it could only be kept in memory.
+    pub fn set_named(&self, name: &str, value: &str) -> bool {
+        let user = format!(":{name}");
+        if let Ok(mut m) = self.memory.lock() {
+            m.insert(user.clone(), value.to_string());
+        }
+        write_entry(&user, value).is_ok()
+    }
+
+    pub fn delete_named(&self, name: &str) {
+        let user = format!(":{name}");
+        if let Ok(mut m) = self.memory.lock() {
+            m.remove(&user);
+        }
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, &user) {
+            let _ = entry.delete_credential();
+        }
     }
 }
 

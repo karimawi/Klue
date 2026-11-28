@@ -36,6 +36,8 @@ pub struct State {
     pub secret: RwLock<String>,
     pub started_at: DateTime<Utc>,
     pub data_dir: PathBuf,
+    /// Set when the server is stopping: event streams end, so they don't hold it up.
+    pub closing: tokio::sync::watch::Sender<bool>,
 }
 
 impl State {
@@ -56,6 +58,7 @@ impl State {
             secret: RwLock::new(secret),
             started_at: Utc::now(),
             data_dir,
+            closing: tokio::sync::watch::channel(false).0,
         });
         state.apply_proxy();
         state

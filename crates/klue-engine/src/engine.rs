@@ -27,8 +27,29 @@ use crate::{
     demo,
     ops::{self, Op},
     passwords::PasswordStore,
-    remote::{Copied, Copy, Reading, SharedSettings},
+    remote::{self, Copied, Copy, OthersRequest, Reading, SharedSettings, VerifyRequest},
 };
+
+/// Klue Server, as the engine sees it once one is connected: the lines live there, and
+/// this copy mirrors them. Changes and refreshes are passed on; signing in to check a new
+/// line happens there too.
+pub trait Remote: Send + Sync {
+    /// Whether the server answers right now.
+    fn online(&self) -> bool;
+    /// Whether passwords are kept on this computer as well, for refreshing here.
+    fn keep_passwords(&self) -> bool;
+    /// Changes to send (queued while the server can't be reached).
+    fn ops(&self, ops: Vec<Op>);
+    /// Lines to add or merge there: added or imported on this computer.
+    fn copy_up(&self, copy: Copy);
+    /// Asks the server to refresh. `false` when it can't be reached.
+    fn refresh(&self, ids: Option<Vec<String>>) -> bool;
+    /// A line was refreshed on this computer while the server was away: its reading goes to
+    /// the server once it's back.
+    fn refreshed_here(&self, id: &str);
+    fn verify(&self, request: VerifyRequest) -> BoxFuture<'_, Result<Usage, FetchError>>;
+    fn others(&self, request: OthersRequest) -> BoxFuture<'_, Vec<(LineType, Usage)>>;
+}
 
 /// What a window renders from.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,6 +107,7 @@ pub struct Engine {
     /// The app's or server's version, written into export files.
     version: String,
     pub demo: bool,
+    remote: std::sync::RwLock<Option<Arc<dyn Remote>>>,
 }
 
 /// How often the background loop checks for due refreshes and reminders.
@@ -126,6 +148,7 @@ impl Engine {
             store,
             version: version.to_string(),
             demo,
+            remote: std::sync::RwLock::new(None),
         })
     }
 
@@ -176,6 +199,121 @@ impl Engine {
         if op.touches_index() {
             self.save_vault_index();
         }
+        if let Some(remote) = self.remote() {
+            remote.ops(vec![op]);
+        }
+    }
+
+    /// Connects this copy to a server, or back to working on its own.
+    pub fn set_remote(&self, remote: Option<Arc<dyn Remote>>) {
+        if let Ok(mut r) = self.remote.write() {
+            *r = remote;
+        }
+        self.bump();
+    }
+
+    pub fn remote(&self) -> Option<Arc<dyn Remote>> {
+        self.remote.read().ok().and_then(|r| r.clone())
+    }
+
+    /// Takes in what changed on the server. This computer's own settings stay.
+    pub fn apply_sync(&self, sync: &remote::Sync) {
+        self.update(|d| sync.apply_to(d));
+        if !self.demo {
+            let accounts = self.data.lock().expect("data lock").accounts.clone();
+            self.passwords.save_index(&accounts);
+        }
+    }
+
+    /// Lines refreshing on the server, shown as refreshing here.
+    pub fn show_refreshing(&self, ids: BTreeSet<String>, all: bool) {
+        *self.refreshing.lock().expect("refreshing lock") = ids;
+        self.refreshing_all.store(all, Ordering::Relaxed);
+        self.bump();
+    }
+
+    /// Redraws the windows: something they show besides the data changed, such as whether
+    /// the server answers.
+    pub fn touch(&self) {
+        self.bump();
+    }
+
+    /// The readings of these lines, for a server to take in.
+    pub fn readings(&self, ids: &[String]) -> Vec<Reading> {
+        let data = self.data.lock().expect("data lock");
+        ids.iter().filter_map(|id| data.account(id)).filter_map(|a| Some(Reading { id: a.id.clone(), usage: a.usage.clone()?, history: a.history.clone(), fired: a.fired.clone() })).collect()
+    }
+
+    /// These lines as a copy, with the passwords this computer has, to add on a server.
+    pub fn copy_of(&self, ids: &[String], typed: &BTreeMap<String, String>) -> Copy {
+        let data = self.data.lock().expect("data lock").clone();
+        let accounts: Vec<Account> = ids.iter().filter_map(|id| data.account(id).cloned()).collect();
+        let passwords = accounts.iter().filter_map(|a| typed.get(&a.id).cloned().or_else(|| self.password(a)).map(|p| (a.id.clone(), p))).collect();
+        Copy { accounts, passwords, groups: Vec::new(), settings: SharedSettings::of(&data.settings) }
+    }
+
+    /// Which of these lines have no password on this computer.
+    pub fn missing_passwords_among(&self, ids: &[String]) -> Vec<String> {
+        if self.demo {
+            return Vec::new();
+        }
+        let data = self.data.lock().expect("data lock").clone();
+        ids.iter().filter_map(|id| data.account(id)).filter(|a| self.passwords.get(a).is_none()).map(|a| a.id.clone()).collect()
+    }
+
+    /// Keeps the passwords a copy has for lines here, matched by carrier and number: for a
+    /// computer going back to its own data after a server.
+    pub fn take_passwords_from(&self, copy: &Copy) {
+        let data = self.data.lock().expect("data lock").clone();
+        for account in &data.accounts {
+            let theirs = copy.accounts.iter().find(|c| c.credential_user() == account.credential_user());
+            if let Some(password) = theirs.and_then(|c| copy.passwords.get(&c.id))
+                && self.passwords.get(account).is_none()
+            {
+                self.save_password(account, password);
+            }
+        }
+    }
+
+    /// Whether a line can be refreshed from this computer.
+    pub fn has_password(&self, account: &Account) -> bool {
+        self.demo || self.passwords.get(account).is_some()
+    }
+
+    /// Keeps passwords from the server here, by line id.
+    pub fn store_passwords(&self, passwords: &BTreeMap<String, String>) {
+        let data = self.data.lock().expect("data lock").clone();
+        for (id, password) in passwords {
+            if let Some(account) = data.account(id)
+                && !self.demo
+            {
+                self.passwords.set(account, password);
+            }
+        }
+    }
+
+    /// Forgets every line's password on this computer; the server keeps them.
+    pub fn forget_passwords(&self) {
+        if self.demo {
+            return;
+        }
+        let data = self.data.lock().expect("data lock").clone();
+        for account in &data.accounts {
+            self.passwords.delete(account);
+        }
+    }
+
+    /// Where the data file is.
+    pub fn data_file(&self) -> PathBuf {
+        self.store.file()
+    }
+
+    /// Reads the data file again, after it was put back from a copy.
+    pub fn reload(&self) {
+        let data = self.store.load();
+        *self.data.lock().expect("data lock") = data;
+        self.save_vault_index();
+        self.bump();
     }
 
     pub fn settings(&self) -> Settings {
@@ -199,6 +337,9 @@ impl Engine {
     /// Signs in with new credentials (Add a number). `number` is the one the line signs in
     /// with; an Orange home internet line is only known, and checked, once Orange names it.
     pub async fn verify(&self, carrier: Carrier, line: LineType, number: &str, password: &str) -> Result<Usage, FetchError> {
+        if let Some(remote) = self.remote().filter(|r| r.online()) {
+            return remote.verify(VerifyRequest { carrier, line, number: number.into(), password: password.into() }).await;
+        }
         let sign_in = format::normalize(number, carrier.sign_in_line(line))?;
         // Whether the line is in Klue already, and if so whether it's archived. A phone line
         // can have the same number as its home internet, so the kind counts too.
@@ -227,6 +368,9 @@ impl Engine {
     /// The lines on the account just verified that Klue doesn't have yet (see
     /// [`carriers::other_lines`]). `own` is the number of the line just read.
     pub async fn other_lines(&self, carrier: Carrier, line: LineType, number: &str, own: &str, password: &str) -> Vec<(LineType, Usage)> {
+        if let Some(remote) = self.remote().filter(|r| r.online()) {
+            return remote.others(OthersRequest { carrier, line, number: number.into(), own: own.into(), password: password.into() }).await;
+        }
         let Ok(sign_in) = format::normalize(number, carrier.sign_in_line(line)) else { return Vec::new() };
         let found = if self.demo {
             demo::other_lines(carrier, line, &sign_in).await
@@ -264,12 +408,19 @@ impl Engine {
         account.apply_usage(usage, &defaults);
         let id = account.id.clone();
         self.save_password(&account, password);
-        self.update(|d| d.accounts.push(account));
+        self.update(|d| d.accounts.push(account.clone()));
         self.save_vault_index();
+        if let Some(remote) = self.remote() {
+            remote.copy_up(self.copy_of(std::slice::from_ref(&id), &[(id.clone(), password.to_string())].into()));
+        }
         Ok(id)
     }
 
     fn save_password(&self, account: &Account, password: &str) {
+        // Connected, passwords stay on the server unless this computer keeps them too.
+        if self.remote().is_some_and(|r| !r.keep_passwords()) {
+            return;
+        }
         if !self.demo && !self.passwords.set(account, password) {
             tracing::warn!("password for {} is kept in memory only", account.id);
         }
@@ -318,6 +469,10 @@ impl Engine {
             self.save_password(account, password);
         }
         self.save_vault_index();
+        if let Some(remote) = self.remote() {
+            let typed = added.into_iter().map(|(a, p)| (a.id, p)).collect();
+            remote.copy_up(self.copy_of(&ids, &typed));
+        }
         ids
     }
 
@@ -504,7 +659,18 @@ impl Engine {
     /// `interactive` refreshes (the Refresh button) may ask a person for a captcha;
     /// background ones don't.
     pub async fn refresh(&self, id: &str, interactive: bool) {
+        let remote = self.remote();
+        if let Some(remote) = &remote
+            && remote.refresh(Some(vec![id.to_string()]))
+        {
+            return;
+        }
         let Some(account) = self.data.lock().expect("data lock").account(id).cloned() else { return };
+        // The server is away: refresh here if this computer has the password, and tell the
+        // server once it's back. Without one, the line waits for the server.
+        if remote.is_some() && !self.has_password(&account) {
+            return;
+        }
         if !account.carrier.supports_line(account.line) || account.archived {
             return;
         }
@@ -531,6 +697,7 @@ impl Engine {
         if let Err(e) = &result {
             tracing::warn!("refreshing {} failed: {e}", account.id);
         }
+        let read = result.is_ok();
         self.update(|d| {
             let defaults = d.settings.alerts;
             if let Some(a) = d.account_mut(id) {
@@ -541,11 +708,18 @@ impl Engine {
             }
         });
         self.set_refreshing(id, false);
+        if let Some(remote) = remote.filter(|_| read) {
+            remote.refreshed_here(id);
+        }
     }
 
     /// Refreshes everything that's due, one at a time. Each number has its own interval, or
     /// the one for all numbers.
     pub async fn refresh_due(&self) {
+        // A server refreshes on its own schedule.
+        if self.remote().is_some() {
+            return;
+        }
         let due: Vec<String> = {
             let data = self.data.lock().expect("data lock");
             let now = Utc::now();
@@ -570,6 +744,9 @@ impl Engine {
     /// Refreshes every number in turn. Numbers already refreshing are skipped, and a second
     /// Refresh all while one runs does nothing.
     pub async fn refresh_all(&self) {
+        if self.remote().is_some_and(|r| r.refresh(None)) {
+            return;
+        }
         if self.refreshing_all.swap(true, Ordering::Relaxed) {
             return;
         }
@@ -584,6 +761,10 @@ impl Engine {
 
     /// Due alerts, marked as sent.
     pub fn take_due_alerts(&self, now: DateTime<Utc>) -> Vec<(Account, AlertEvent)> {
+        // A server that answers sends its alerts itself.
+        if self.remote().is_some_and(|r| r.online()) {
+            return Vec::new();
+        }
         let due: Vec<(Account, AlertEvent)> = {
             let data = self.data.lock().expect("data lock");
             data.accounts
@@ -657,6 +838,88 @@ mod tests {
         fn load_index(&self) -> Vec<VaultAccount> {
             Vec::new()
         }
+    }
+
+    /// A server, as far as the engine can tell.
+    #[derive(Default)]
+    struct Server {
+        online: AtomicBool,
+        ops: Mutex<Vec<Op>>,
+        copies: Mutex<Vec<Copy>>,
+        refreshes: Mutex<Vec<Option<Vec<String>>>>,
+        here: Mutex<Vec<String>>,
+    }
+
+    impl Remote for Server {
+        fn online(&self) -> bool {
+            self.online.load(Ordering::Relaxed)
+        }
+        fn keep_passwords(&self) -> bool {
+            true
+        }
+        fn ops(&self, ops: Vec<Op>) {
+            self.ops.lock().unwrap().extend(ops);
+        }
+        fn copy_up(&self, copy: Copy) {
+            self.copies.lock().unwrap().push(copy);
+        }
+        fn refresh(&self, ids: Option<Vec<String>>) -> bool {
+            if !self.online() {
+                return false;
+            }
+            self.refreshes.lock().unwrap().push(ids);
+            true
+        }
+        fn refreshed_here(&self, id: &str) {
+            self.here.lock().unwrap().push(id.to_string());
+        }
+        fn verify(&self, _: VerifyRequest) -> BoxFuture<'_, Result<Usage, FetchError>> {
+            Box::pin(async { Err(FetchError::Unsupported) })
+        }
+        fn others(&self, _: OthersRequest) -> BoxFuture<'_, Vec<(LineType, Usage)>> {
+            Box::pin(async { Vec::new() })
+        }
+    }
+
+    #[tokio::test]
+    async fn connected_changes_and_refreshes_go_to_the_server_and_come_back_here_while_it_is_away() {
+        let dir = std::env::temp_dir().join(format!("klue-engine-test-remote-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // Demo lines refresh without going anywhere.
+        let engine = Engine::new(Store::open(&dir).unwrap(), Box::<Memory>::default(), true, "test");
+        let server = Arc::new(Server::default());
+        server.online.store(true, Ordering::Relaxed);
+        engine.set_remote(Some(server.clone()));
+        let id = engine.snapshot().data.accounts[0].id.clone();
+
+        // A change is made here and sent on.
+        engine.apply(Op::Rename { id: id.clone(), nickname: "Router".into() });
+        assert_eq!(engine.snapshot().data.account(&id).unwrap().nickname.as_deref(), Some("Router"));
+        assert!(matches!(server.ops.lock().unwrap().as_slice(), [Op::Rename { nickname, .. }] if nickname == "Router"));
+
+        // The server refreshes; nothing is signed in to from here, and alerts are its job.
+        let before = engine.snapshot().data.account(&id).unwrap().usage.clone().unwrap().fetched_at;
+        engine.refresh(&id, false).await;
+        engine.refresh_all().await;
+        assert_eq!(*server.refreshes.lock().unwrap(), vec![Some(vec![id.clone()]), None]);
+        assert_eq!(engine.snapshot().data.account(&id).unwrap().usage.as_ref().unwrap().fetched_at, before);
+        assert!(server.here.lock().unwrap().is_empty());
+        assert!(engine.take_due_alerts(Utc::now() + chrono::Duration::days(400)).is_empty());
+
+        // Away: refreshed here, and the reading waits for the server.
+        server.online.store(false, Ordering::Relaxed);
+        engine.refresh(&id, false).await;
+        assert!(engine.snapshot().data.account(&id).unwrap().usage.as_ref().unwrap().fetched_at > before);
+        assert_eq!(*server.here.lock().unwrap(), vec![id.clone()]);
+        let readings = engine.readings(std::slice::from_ref(&id));
+        assert_eq!(readings.len(), 1);
+        assert_eq!(readings[0].id, id);
+
+        // Disconnected, it's all local again.
+        engine.set_remote(None);
+        engine.apply(Op::Rename { id: id.clone(), nickname: String::new() });
+        assert_eq!(server.ops.lock().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn engine(name: &str) -> Arc<Engine> {

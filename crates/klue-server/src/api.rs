@@ -42,6 +42,7 @@ pub fn router(state: Arc<State>) -> Router {
         .route("/v1/lines/others", post(others))
         .route("/v1/lines", post(add_line))
         .route("/v1/copy", get(copy_out).post(copy_in))
+        .route("/v1/passwords", post(passwords))
         .route("/v1/readings", post(readings))
         .route("/v1/erase", post(erase))
         .route("/v1/settings", get(get_settings).put(put_settings))
@@ -63,13 +64,35 @@ async fn key(Axum(state): Shared, request: Request, next: Next) -> Response {
         return (StatusCode::UNAUTHORIZED, Json(Failure::BadRequest { detail: "wrong key".into() })).into_response();
     }
     if let Some(id) = text(headers, DEVICE_ID) {
-        state.devices.seen(&id, &text(headers, DEVICE_NAME).unwrap_or_else(|| "Klue".into()), text(headers, APP_VERSION).as_deref());
+        let name = text(headers, DEVICE_NAME).map(|n| percent_decoded(&n)).unwrap_or_else(|| "Klue".into());
+        state.devices.seen(&id, &name, text(headers, APP_VERSION).as_deref());
     }
     next.run(request).await
 }
 
 fn text(headers: &HeaderMap, name: &str) -> Option<String> {
     headers.get(name).and_then(|v| v.to_str().ok()).map(|s| s.chars().take(80).collect::<String>()).filter(|s| !s.trim().is_empty())
+}
+
+/// Device names come percent-encoded when they aren't ASCII.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(b)) => {
+                out.push(b);
+                i += 3;
+            }
+            (b, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Compares in constant time, so the key can't be guessed from how long a refusal takes.
@@ -110,6 +133,7 @@ async fn health(Axum(state): Shared) -> Json<Health> {
         devices: state.devices.list(),
         disk_free,
         problems,
+        time_zone: std::env::var("TZ").ok().filter(|tz| !tz.is_empty()),
     })
 }
 
@@ -138,6 +162,10 @@ async fn events(Axum(state): Shared, headers: HeaderMap) -> SseBody<impl Stream<
         // Kept alive with the stream, so the device counts as listening until it closes.
         let _listening = &listening;
         Ok(Sse::default().json_data(&event).unwrap_or_default())
+    });
+    let mut closing = state.closing.subscribe();
+    let body = body.take_until(async move {
+        let _ = closing.wait_for(|c| *c).await;
     });
     SseBody::new(body).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
 }
@@ -189,6 +217,13 @@ async fn copy_in(Axum(state): Shared, Json(copy): Json<Copy>) -> Response {
     Json(state.engine.take_copy(copy)).into_response()
 }
 
+/// The passwords of these lines, for a computer that keeps them to refresh by itself
+/// while the server is away.
+async fn passwords(Axum(state): Shared, Json(ids): Json<Vec<String>>) -> Json<std::collections::BTreeMap<String, String>> {
+    let data = state.engine.snapshot().data;
+    Json(ids.iter().filter_map(|id| data.account(id)).filter_map(|a| state.engine.password(a).map(|p| (a.id.clone(), p))).collect())
+}
+
 async fn readings(Axum(state): Shared, Json(readings): Json<Vec<Reading>>) -> StatusCode {
     state.engine.take_readings(readings);
     StatusCode::NO_CONTENT
@@ -227,6 +262,27 @@ async fn put_secret(Axum(state): Shared, Json(update): Json<SecretUpdate>) -> Re
         return failure(StatusCode::BAD_REQUEST, Failure::BadRequest { detail: format!("unknown secret {}", update.name) });
     }
     let value = update.value.as_deref().map(str::trim).filter(|v| !v.is_empty());
+    // A bot token is checked with Telegram first, so a wrong one is refused here and the
+    // bot's name comes back with the answer.
+    if update.name == secret::TELEGRAM_TOKEN
+        && let Some(token) = value
+    {
+        match crate::channels::telegram::check_token(token).await {
+            Ok(bot) => {
+                let other = state.settings().telegram.bot.is_some_and(|old| old != bot);
+                state.update_settings(|s| {
+                    // Chats linked to another bot don't hear from this one.
+                    if other {
+                        s.telegram.chats.clear();
+                    }
+                    s.telegram.bot = Some(bot);
+                });
+            }
+            Err(e) => {
+                return failure(StatusCode::BAD_REQUEST, Failure::BadRequest { detail: format!("Telegram didn't take this token: {e}") });
+            }
+        }
+    }
     if !state.vault.set(&update.name, value) {
         return failure(StatusCode::INTERNAL_SERVER_ERROR, Failure::Internal { detail: "couldn't save the vault".into() });
     }
@@ -279,5 +335,7 @@ mod tests {
         assert!(known_secret("telegram.token") && known_secret("webhook.abc.url") && known_secret("webhook.abc.signing"));
         assert!(!known_secret("line:we:0223584417") && !known_secret("webhook.abc") && !known_secret("anything"));
         assert!(same(b"abc", b"abc") && !same(b"abc", b"abd") && !same(b"abc", b"ab"));
+        assert_eq!(percent_decoded("%D8%AC%D9%87%D8%A7%D8%B2 2"), "جهاز 2");
+        assert_eq!(percent_decoded("100% sure"), "100% sure");
     }
 }

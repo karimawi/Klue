@@ -101,6 +101,41 @@ fn resize_edges<'a>() -> El<'a> {
 // ---------------------------------------------------------------------------------------
 // Title bar
 
+/// Connected to Klue Server: a cloud before "Synced 2 min ago", and its tooltip. While the
+/// server can't be reached, a crossed-out cloud, the time of the data shown, and Refresh here
+/// in place of Refresh all.
+fn server_status<'a>(ctx: &Ctx<'a>, server: &crate::server::Server, synced: String, refresh_all: El<'a>) -> (El<'a>, El<'a>) {
+    use super::settings::words;
+    let p = ctx.p;
+    let w = words::words(ctx.lang);
+    let status = server.status();
+    let link = server.link();
+    let name = status.health.as_ref().map_or(link.name.clone(), |h| h.name.clone());
+    // Opens Settings at the server's section.
+    let label = |icon: Icon, text: String, color: iced::Color| -> El<'a> {
+        button(ctx.row(vec![ctx.icon(icon, 15.0, color), ctx.text(text, 12.0, Weight::Normal, p.chm).into()]).spacing(6).align_y(Alignment::Center))
+            .padding([4, 6])
+            .style(theme::chrome_button(p))
+            .on_press(Message::OpenModal(ModalKind::SettingsAt(super::settings::Section::Server)))
+            .into()
+    };
+    if status.online {
+        return (ctx.tip_long(label(Icon::Cloud, synced, p.cht), words::cloud_tip(&name, ctx.lang)), refresh_all);
+    }
+    if status.problem.is_none() {
+        return (ctx.tip_long(label(Icon::Cloud, words::connecting_to(&name, ctx.lang), p.chm), words::cloud_tip(&name, ctx.lang)), refresh_all);
+    }
+    let shown = link.last_seen.or_else(|| ctx.app.snap.data.last_sync());
+    let when = shown.map_or_else(|| ctx.s.not_synced.to_string(), |t| i18n::clock(t, ctx.clock, ctx.lang));
+    let text = label(Icon::CloudOff, words::offline_showing(&when, ctx.lang), p.chm);
+    let all = ctx.app.snap.refreshing_all;
+    let here = button(ctx.text(w.refresh_here, 12.0, Weight::Semibold, if all { p.chm } else { p.cht }))
+        .padding([4, 10])
+        .style(theme::chrome_button(p))
+        .on_press_maybe((!all && !ctx.app.snap.data.accounts.is_empty()).then_some(Message::RefreshAll));
+    (ctx.tip_long(text, words::offline_tip(&name, server.pending(), ctx.lang)), ctx.tip(here, w.refresh_here_tip))
+}
+
 fn titlebar<'a>(ctx: &Ctx<'a>) -> El<'a> {
     let p = ctx.p;
     let s = ctx.s;
@@ -126,10 +161,11 @@ fn titlebar<'a>(ctx: &Ctx<'a>) -> El<'a> {
         s.refresh_all,
     );
 
-    let brand = ctx
-        .row(vec![super::logo(16.0), ctx.text("Klue", 14.0, Weight::ExtraBold, p.cht).into(), ctx.text(synced, 12.0, Weight::Normal, p.chm).into(), refresh_all])
-        .spacing(10)
-        .align_y(Alignment::Center);
+    let (synced, refresh_all) = match crate::server::current() {
+        None => (ctx.text(synced, 12.0, Weight::Normal, p.chm).into(), refresh_all),
+        Some(server) => server_status(ctx, &server, synced, refresh_all),
+    };
+    let brand = ctx.row(vec![super::logo(16.0), ctx.text("Klue", 14.0, Weight::ExtraBold, p.cht).into(), synced, refresh_all]).spacing(10).align_y(Alignment::Center);
     // Drag the empty title bar to move the window.
     let handle = mouse_area(container(brand).width(Length::Fill).height(Length::Fill).align_x(ctx.start()).align_y(Alignment::Center))
         .on_press(Message::Drag)

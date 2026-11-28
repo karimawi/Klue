@@ -1,0 +1,695 @@
+//! What the Settings sections for Klue Server say, in English and Arabic.
+
+use chrono::{DateTime, Utc};
+use klue_core::store::Lang;
+
+pub struct Words {
+    pub general: &'static str,
+    pub alerts: &'static str,
+    pub data: &'static str,
+    pub server: &'static str,
+    pub telegram: &'static str,
+    pub email: &'static str,
+    pub webhooks: &'static str,
+    pub reports: &'static str,
+    pub on_server: &'static str,
+
+    // Title bar
+    pub refresh_here: &'static str,
+    pub connect_server: &'static str,
+    pub refresh_here_tip: &'static str,
+
+    // Not connected
+    pub intro_title: &'static str,
+    pub intro: &'static str,
+    pub step_run: &'static str,
+    pub step_key: &'static str,
+    pub step_connect: &'static str,
+    pub address: &'static str,
+    pub address_placeholder: &'static str,
+    pub key: &'static str,
+    pub key_placeholder: &'static str,
+    pub check: &'static str,
+    pub checking: &'static str,
+    pub copy: &'static str,
+    pub copied: &'static str,
+    pub bad_address: &'static str,
+    pub bad_key: &'static str,
+    pub unreachable: &'static str,
+    pub wrong_server: &'static str,
+    pub wrong_key: &'static str,
+
+    // Confirming
+    pub name: &'static str,
+    pub name_hint: &'static str,
+    pub whats_copied: &'static str,
+    pub nothing_deleted: &'static str,
+    pub keep_passwords: &'static str,
+    pub keep_passwords_hint: &'static str,
+    pub keep_off_note: &'static str,
+    pub connect: &'static str,
+    pub connecting: &'static str,
+    pub back: &'static str,
+
+    // Connected
+    pub online: &'static str,
+    pub offline: &'static str,
+    pub reaching: &'static str,
+    pub health: &'static str,
+    pub all_working: &'static str,
+    pub uptime: &'static str,
+    pub last_refresh: &'static str,
+    pub never: &'static str,
+    pub devices: &'static str,
+    pub this_computer: &'static str,
+    pub try_again: &'static str,
+    pub offline_help: &'static str,
+    pub logs_help: &'static str,
+    pub key_again: &'static str,
+    pub key_again_hint: &'static str,
+    pub use_key: &'static str,
+    pub proxy: &'static str,
+    pub proxy_hint: &'static str,
+    pub proxy_on: &'static str,
+    pub proxy_url: &'static str,
+    pub proxy_url_placeholder: &'static str,
+    pub username: &'static str,
+    pub password: &'static str,
+    pub optional: &'static str,
+    pub saved_on_server: &'static str,
+    pub remove: &'static str,
+    pub use_for: &'static str,
+    pub all_carriers: &'static str,
+    pub test: &'static str,
+    pub testing: &'static str,
+    pub switch_back: &'static str,
+    pub switch_back_hint: &'static str,
+    pub bring_here: &'static str,
+    pub bring_here_hint: &'static str,
+    pub restore_hint: &'static str,
+    pub erase: &'static str,
+    pub switch_confirm: &'static str,
+    pub switch_open: &'static str,
+    pub switching: &'static str,
+    pub needs_server: &'static str,
+    pub unsaved: &'static str,
+    pub discard: &'static str,
+    pub saving: &'static str,
+    pub saved: &'static str,
+    pub loading: &'static str,
+    pub load_failed: &'static str,
+
+    // Alerts
+    pub where_alerts_go: &'static str,
+    pub where_alerts_hint: &'static str,
+    pub low_quota: &'static str,
+    pub renewals: &'static str,
+    pub daily_report: &'static str,
+    pub desktop_always: &'static str,
+
+    // Telegram
+    pub telegram_intro: &'static str,
+    pub botfather: &'static str,
+    pub token: &'static str,
+    pub your_bot: &'static str,
+    pub token_placeholder: &'static str,
+    pub link_chat: &'static str,
+    pub link_hint: &'static str,
+    pub open: &'static str,
+    pub chats: &'static str,
+    pub no_chats: &'static str,
+    pub sends: &'static str,
+    pub send_test: &'static str,
+    pub sent: &'static str,
+    pub save_token_first: &'static str,
+
+    // Email
+    pub email_intro: &'static str,
+    pub send_email: &'static str,
+    pub smtp_host: &'static str,
+    pub port: &'static str,
+    pub security: &'static str,
+    pub no_security: &'static str,
+    pub from: &'static str,
+    pub to: &'static str,
+    pub to_hint: &'static str,
+    pub mail_server: &'static str,
+    pub addresses: &'static str,
+    pub options: &'static str,
+
+    // Webhooks
+    pub webhooks_intro: &'static str,
+    pub no_webhooks: &'static str,
+    pub add_webhook: &'static str,
+    pub webhook_name: &'static str,
+    pub kind: &'static str,
+    pub webhook_url: &'static str,
+    pub signing: &'static str,
+    pub signing_hint: &'static str,
+    pub any_url: &'static str,
+    pub add: &'static str,
+    pub delete: &'static str,
+
+    // Reports
+    pub reports_intro: &'static str,
+    pub report_lines: &'static str,
+    pub all_lines: &'static str,
+    pub period: &'static str,
+    pub this_cycle: &'static str,
+    pub week: &'static str,
+    pub month: &'static str,
+    pub daily_time: &'static str,
+    pub server_language: &'static str,
+    pub server_language_hint: &'static str,
+    pub save_report: &'static str,
+    pub making_report: &'static str,
+    pub check_every_server: &'static str,
+}
+
+pub static EN: Words = Words {
+    general: "General",
+    alerts: "Alerts",
+    data: "Data",
+    server: "Server",
+    telegram: "Telegram",
+    email: "Email",
+    webhooks: "Webhooks",
+    reports: "Reports",
+    on_server: "On Klue Server",
+
+    refresh_here: "Refresh here",
+    connect_server: "Connect to Klue Server",
+    refresh_here_tip: "Signs in to the carriers from this computer until the server is back",
+
+    intro_title: "Klue on your own server",
+    intro: "Klue Server runs on your VPS, in Docker. It checks your lines around the clock, sends alerts and reports through Telegram, email and webhooks, and keeps every computer you use Klue on in step.",
+    step_run: "On the server, run:",
+    step_key: "It shows its key in the log. To see it again:",
+    step_connect: "Then give Klue the server's address and the key.",
+    address: "Server address",
+    address_placeholder: "203.0.113.7 or klue.example.com",
+    key: "Key",
+    key_placeholder: "Paste the key from the log",
+    check: "Check",
+    checking: "Checking…",
+    copy: "Copy",
+    copied: "Copied",
+    bad_address: "Enter the server's address, like 203.0.113.7 or klue.example.com.",
+    bad_key: "That isn't a Klue Server key. Copy the whole line under \"Key\" in the log.",
+    unreachable: "Nothing answered at this address. Check that the container is running and that port 8443 is open in the server's firewall.",
+    wrong_server: "Something answered at this address, but it isn't the server this key belongs to.",
+    wrong_key: "The server didn't take this key. Copy it again from docker logs klue-server.",
+
+    name: "Name",
+    name_hint: "Shown in the title bar and at the bottom of messages",
+    whats_copied: "What goes to the server",
+    nothing_deleted: "Nothing is deleted from this computer. Its data is set aside as it is, so you can switch back to it exactly.",
+    keep_passwords: "Keep passwords on this computer",
+    keep_passwords_hint: "So it can still refresh by itself while the server can't be reached.",
+    keep_off_note: "Off, the passwords are removed from this computer; the server keeps them.",
+    connect: "Connect",
+    connecting: "Copying to the server…",
+    back: "Back",
+
+    online: "Online",
+    offline: "Can't be reached",
+    reaching: "Connecting…",
+    health: "Health",
+    all_working: "Everything's working",
+    uptime: "Up for",
+    last_refresh: "Last refresh",
+    never: "Not yet",
+    devices: "Devices",
+    this_computer: "This computer",
+    try_again: "Try again",
+    offline_help: "If the container stopped, start it again on the server:",
+    logs_help: "Its log shows what went wrong:",
+    key_again: "Enter the key again",
+    key_again_hint: "The server didn't take the saved key. If you made a new one with klue-server new-key, paste it here.",
+    use_key: "Use this key",
+    proxy: "Proxy for carrier requests",
+    proxy_hint: "If a carrier starts refusing requests from abroad, the server can go through a proxy in Egypt. Only carrier requests use it; Telegram, email and webhooks don't.",
+    proxy_on: "Send carrier requests through a proxy",
+    proxy_url: "Proxy",
+    proxy_url_placeholder: "socks5://203.0.113.9:1080 or http://…",
+    username: "Username",
+    password: "Password",
+    optional: "Optional",
+    saved_on_server: "Saved on the server",
+    remove: "Remove",
+    use_for: "Use it for",
+    all_carriers: "All carriers",
+    test: "Test",
+    testing: "Testing…",
+    switch_back: "Switch back to this computer",
+    switch_back_hint: "This computer refreshes on its own again. You can connect again at any time.",
+    bring_here: "Bring everything here",
+    bring_here_hint: "The server's lines, passwords, history, Home tabs and settings, as they are now. Lines added from other computers come too.",
+    restore_hint: "What changed on the server since is left out.",
+    erase: "Also erase everything on the server",
+    switch_confirm: "Switch back",
+    switch_open: "Switch back…",
+    switching: "Switching back…",
+    needs_server: "This needs the server. Go back to how this computer was works without it.",
+    unsaved: "Changes for the server",
+    discard: "Discard",
+    saving: "Saving…",
+    saved: "Saved",
+    loading: "Loading the server's settings…",
+    load_failed: "Couldn't load the server's settings.",
+
+    where_alerts_go: "Where alerts go",
+    where_alerts_hint: "The server decides when an alert is due and sends it once to each place, whatever the number of computers.",
+    low_quota: "Low quota",
+    renewals: "Renewals",
+    daily_report: "Daily report",
+    desktop_always: "Every computer with Klue open shows alerts as notifications.",
+
+    telegram_intro: "A bot of your own sends alerts and the daily report, and answers with your lines, their graphs and the PDF report whenever you ask.",
+    botfather: "Make a bot with @BotFather in Telegram (send it /newbot), then paste the token it gives you.",
+    token: "Bot token",
+    your_bot: "Your bot",
+    token_placeholder: "123456789:AA…",
+    link_chat: "Link a chat",
+    link_hint: "Open this link where you use Telegram and press Start. Only linked chats get answers. It works for 10 minutes.",
+    open: "Open",
+    chats: "Linked chats",
+    no_chats: "No chat is linked yet.",
+    sends: "What it sends",
+    send_test: "Send a test",
+    sent: "Sent",
+    save_token_first: "Save the bot's token first.",
+
+    email_intro: "Email is for alerts and the daily report, with a table of every line and the PDF report attached.",
+    send_email: "Send email",
+    smtp_host: "SMTP server",
+    port: "Port",
+    security: "Security",
+    no_security: "None",
+    from: "From",
+    to: "To",
+    to_hint: "Separate addresses with commas",
+    mail_server: "Mail server",
+    addresses: "Addresses",
+    options: "Options",
+
+    webhooks_intro: "Post alerts and the daily report to Discord, Slack, Google Chat, Microsoft Teams, ntfy or any URL.",
+    no_webhooks: "No webhook yet.",
+    add_webhook: "Add a webhook",
+    webhook_name: "Name",
+    kind: "Kind",
+    webhook_url: "Webhook URL",
+    signing: "Signing secret",
+    signing_hint: "Signs each request with HMAC-SHA256 in X-Klue-Signature.",
+    any_url: "Any URL",
+    add: "Add",
+    delete: "Delete",
+
+    reports_intro: "The PDF report starts with every included line on one page, then gives each line a page of its own: bundles, balance, renewal and its usage graphs.",
+    report_lines: "Lines in the report",
+    all_lines: "All lines, and new ones as they're added",
+    period: "Period",
+    this_cycle: "This billing cycle",
+    week: "7 days",
+    month: "30 days",
+    daily_time: "Daily report at",
+    server_language: "Language",
+    server_language_hint: "Of messages and reports",
+    save_report: "Save a report",
+    making_report: "Making the report…",
+    check_every_server: "Klue Server checks your lines on this schedule, for every computer.",
+};
+
+pub static AR: Words = Words {
+    general: "عام",
+    alerts: "التنبيهات",
+    data: "البيانات",
+    server: "الخادم",
+    telegram: "تيليجرام",
+    email: "البريد",
+    webhooks: "Webhooks",
+    reports: "التقارير",
+    on_server: "على Klue Server",
+
+    refresh_here: "حدّث من هنا",
+    connect_server: "اتصل بـ Klue Server",
+    refresh_here_tip: "يسجّل الدخول لدى الشركات من هذا الجهاز حتى يعود الخادم",
+
+    intro_title: "Klue على خادمك الخاص",
+    intro: "يعمل Klue Server على خادمك الافتراضي داخل Docker. يتابع خطوطك طوال اليوم، ويرسل التنبيهات والتقارير عبر تيليجرام والبريد والـ Webhooks، ويُبقي كل أجهزتك التي تستخدم Klue على نفس البيانات.",
+    step_run: "على الخادم، شغّل:",
+    step_key: "يظهر مفتاحه في السجل. لتراه مرة أخرى:",
+    step_connect: "ثم أعطِ Klue عنوان الخادم والمفتاح.",
+    address: "عنوان الخادم",
+    address_placeholder: "203.0.113.7 أو klue.example.com",
+    key: "المفتاح",
+    key_placeholder: "الصق المفتاح من السجل",
+    check: "تحقّق",
+    checking: "جارٍ التحقق…",
+    copy: "نسخ",
+    copied: "تم النسخ",
+    bad_address: "اكتب عنوان الخادم، مثل 203.0.113.7 أو klue.example.com.",
+    bad_key: "هذا ليس مفتاح Klue Server. انسخ السطر كاملًا تحت \"Key\" في السجل.",
+    unreachable: "لم يرد أحد على هذا العنوان. تأكد أن الحاوية تعمل وأن المنفذ 8443 مفتوح في جدار حماية الخادم.",
+    wrong_server: "ردّ شيء على هذا العنوان، لكنه ليس الخادم الذي يخصه هذا المفتاح.",
+    wrong_key: "لم يقبل الخادم هذا المفتاح. انسخه مرة أخرى من docker logs klue-server.",
+
+    name: "الاسم",
+    name_hint: "يظهر في شريط العنوان وأسفل الرسائل",
+    whats_copied: "ما يُنقل إلى الخادم",
+    nothing_deleted: "لا يُحذف شيء من هذا الجهاز. تُحفظ بياناته جانبًا كما هي، لتعود إليها كما كانت تمامًا.",
+    keep_passwords: "احتفظ بكلمات المرور على هذا الجهاز",
+    keep_passwords_hint: "ليتمكن من التحديث بنفسه عندما يتعذر الوصول إلى الخادم.",
+    keep_off_note: "عند الإيقاف تُحذف كلمات المرور من هذا الجهاز، ويحتفظ بها الخادم.",
+    connect: "اتصل",
+    connecting: "جارٍ النقل إلى الخادم…",
+    back: "رجوع",
+
+    online: "متصل",
+    offline: "يتعذر الوصول إليه",
+    reaching: "جارٍ الاتصال…",
+    health: "الحالة",
+    all_working: "كل شيء يعمل",
+    uptime: "يعمل منذ",
+    last_refresh: "آخر تحديث",
+    never: "ليس بعد",
+    devices: "الأجهزة",
+    this_computer: "هذا الجهاز",
+    try_again: "حاول مرة أخرى",
+    offline_help: "إن توقفت الحاوية، شغّلها مرة أخرى على الخادم:",
+    logs_help: "يوضح سجلها ما حدث:",
+    key_again: "أدخل المفتاح مرة أخرى",
+    key_again_hint: "لم يقبل الخادم المفتاح المحفوظ. إن أنشأت مفتاحًا جديدًا بـ klue-server new-key فالصقه هنا.",
+    use_key: "استخدم هذا المفتاح",
+    proxy: "بروكسي لطلبات الشركات",
+    proxy_hint: "إن بدأت إحدى الشركات ترفض الطلبات القادمة من الخارج، يمكن للخادم المرور عبر بروكسي في مصر. تمر به طلبات الشركات فقط، لا تيليجرام ولا البريد ولا الـ Webhooks.",
+    proxy_on: "مرّر طلبات الشركات عبر بروكسي",
+    proxy_url: "البروكسي",
+    proxy_url_placeholder: "socks5://203.0.113.9:1080 أو http://…",
+    username: "اسم المستخدم",
+    password: "كلمة المرور",
+    optional: "اختياري",
+    saved_on_server: "محفوظ على الخادم",
+    remove: "إزالة",
+    use_for: "استخدمه مع",
+    all_carriers: "كل الشركات",
+    test: "اختبار",
+    testing: "جارٍ الاختبار…",
+    switch_back: "عُد إلى هذا الجهاز",
+    switch_back_hint: "يعود هذا الجهاز للتحديث بنفسه. يمكنك الاتصال مرة أخرى في أي وقت.",
+    bring_here: "انقل كل شيء إلى هنا",
+    bring_here_hint: "خطوط الخادم وكلمات مرورها وسجلها وتبويبات الرئيسية والإعدادات كما هي الآن، ومعها الخطوط المضافة من أجهزة أخرى.",
+    restore_hint: "ما تغيّر على الخادم بعدها لا يُنقل.",
+    erase: "امسح أيضًا كل شيء من الخادم",
+    switch_confirm: "عُد",
+    switch_open: "عُد…",
+    switching: "جارٍ العودة…",
+    needs_server: "يحتاج هذا إلى الخادم. أما العودة إلى ما كان عليه هذا الجهاز فتعمل بدونه.",
+    unsaved: "تغييرات للخادم",
+    discard: "تجاهل",
+    saving: "جارٍ الحفظ…",
+    saved: "تم الحفظ",
+    loading: "جارٍ تحميل إعدادات الخادم…",
+    load_failed: "تعذر تحميل إعدادات الخادم.",
+
+    where_alerts_go: "أين تذهب التنبيهات",
+    where_alerts_hint: "يقرر الخادم موعد كل تنبيه ويرسله مرة واحدة إلى كل وجهة، مهما كان عدد الأجهزة.",
+    low_quota: "انخفاض الرصيد",
+    renewals: "التجديد",
+    daily_report: "التقرير اليومي",
+    desktop_always: "كل جهاز يفتح Klue يعرض التنبيهات كإشعارات.",
+
+    telegram_intro: "بوت خاص بك يرسل التنبيهات والتقرير اليومي، ويرد عليك بخطوطك ورسومها البيانية وتقرير PDF متى طلبت.",
+    botfather: "أنشئ بوتًا مع @BotFather في تيليجرام (أرسل له ‎/newbot)، ثم الصق الرمز الذي يعطيك إياه.",
+    token: "رمز البوت",
+    your_bot: "البوت الخاص بك",
+    token_placeholder: "123456789:AA…",
+    link_chat: "اربط محادثة",
+    link_hint: "افتح هذا الرابط حيث تستخدم تيليجرام واضغط Start. لا يرد البوت إلا على المحادثات المرتبطة. يعمل الرابط لمدة 10 دقائق.",
+    open: "افتح",
+    chats: "المحادثات المرتبطة",
+    no_chats: "لا توجد محادثة مرتبطة بعد.",
+    sends: "ما يرسله",
+    send_test: "أرسل تجربة",
+    sent: "تم الإرسال",
+    save_token_first: "احفظ رمز البوت أولًا.",
+
+    email_intro: "البريد للتنبيهات والتقرير اليومي، مع جدول بكل الخطوط وتقرير PDF مرفق.",
+    send_email: "أرسل بريدًا",
+    smtp_host: "خادم SMTP",
+    port: "المنفذ",
+    security: "الأمان",
+    no_security: "بدون",
+    from: "من",
+    to: "إلى",
+    to_hint: "افصل بين العناوين بفواصل",
+    mail_server: "خادم البريد",
+    addresses: "العناوين",
+    options: "الخيارات",
+
+    webhooks_intro: "انشر التنبيهات والتقرير اليومي على Discord أو Slack أو Google Chat أو Microsoft Teams أو ntfy أو أي رابط.",
+    no_webhooks: "لا يوجد Webhook بعد.",
+    add_webhook: "أضف Webhook",
+    webhook_name: "الاسم",
+    kind: "النوع",
+    webhook_url: "رابط الـ Webhook",
+    signing: "سر التوقيع",
+    signing_hint: "يوقّع كل طلب بـ HMAC-SHA256 في X-Klue-Signature.",
+    any_url: "أي رابط",
+    add: "أضف",
+    delete: "حذف",
+
+    reports_intro: "يبدأ تقرير PDF بكل الخطوط المختارة في صفحة واحدة، ثم يخصص لكل خط صفحة: الباقات والرصيد والتجديد ورسوم الاستهلاك.",
+    report_lines: "الخطوط في التقرير",
+    all_lines: "كل الخطوط، والجديدة عند إضافتها",
+    period: "الفترة",
+    this_cycle: "دورة الفوترة الحالية",
+    week: "7 أيام",
+    month: "30 يومًا",
+    daily_time: "التقرير اليومي في",
+    server_language: "اللغة",
+    server_language_hint: "للرسائل والتقارير",
+    save_report: "احفظ تقريرًا",
+    making_report: "جارٍ إعداد التقرير…",
+    check_every_server: "يتابع Klue Server خطوطك بهذا الجدول، لكل الأجهزة.",
+};
+
+pub fn words(lang: Lang) -> &'static Words {
+    match lang {
+        Lang::En => &EN,
+        Lang::Ar => &AR,
+    }
+}
+
+fn ar(lang: Lang) -> bool {
+    lang == Lang::Ar
+}
+
+/// The title bar's tooltip while connected.
+pub fn cloud_tip(name: &str, lang: Lang) -> String {
+    if ar(lang) {
+        format!("أعددت Klue Server على {name}. كل التحديثات تتم هناك، ولا يصل إلى هذا الجهاز إلا البيانات النهائية.")
+    } else {
+        format!("You set up Klue Server on {name}. All refreshes happen over there, and only the final data is pulled to this device.")
+    }
+}
+
+/// The title bar while the server can't be reached: "Offline · showing 10:42".
+pub fn offline_showing(time: &str, lang: Lang) -> String {
+    if ar(lang) { format!("غير متصل · بيانات {time}") } else { format!("Offline · showing {time}") }
+}
+
+pub fn offline_tip(name: &str, pending: usize, lang: Lang) -> String {
+    let waiting = match (ar(lang), pending) {
+        (_, 0) => String::new(),
+        (true, 1) => " تغيير واحد أجريته هنا ينتظر عودته.".into(),
+        (true, n) => format!(" {n} تغييرات أجريتها هنا تنتظر عودته."),
+        (false, 1) => " One change made here is waiting for it.".into(),
+        (false, n) => format!(" {n} changes made here are waiting for it."),
+    };
+    if ar(lang) {
+        format!("يتعذر الوصول إلى Klue Server على {name} الآن. يعرض Klue آخر ما وصله منه.{waiting}")
+    } else {
+        format!("Klue Server on {name} can't be reached right now. Klue shows what it last sent.{waiting}")
+    }
+}
+
+pub fn connecting_to(name: &str, lang: Lang) -> String {
+    if ar(lang) { format!("جارٍ الاتصال بـ {name}…") } else { format!("Connecting to {name}…") }
+}
+
+/// What connecting copies, with this computer's numbers.
+pub fn copies(lines: usize, lang: Lang) -> String {
+    match (ar(lang), lines) {
+        (true, 0) => "لا توجد خطوط على هذا الجهاز. تنتقل تبويبات الرئيسية وإعدادات التنبيهات وترتيب الشركات.".into(),
+        (true, 1) => "خطك الوحيد بكلمة مروره وسجله وتنبيهاته واسمه، وتبويبات الرئيسية، وترتيب الشركات، وإعدادات التنبيهات لكل الأرقام.".into(),
+        (true, n) => format!("خطوطك ({n}) بكلمات مرورها وسجلها وتنبيهاتها وأسمائها، وتبويبات الرئيسية، وترتيب الشركات، وإعدادات التنبيهات لكل الأرقام."),
+        (false, 0) => "There are no lines on this computer. The Home tabs, the carrier order and the alert settings go.".into(),
+        (false, 1) => "Your line with its password, history, alerts and nickname, the Home tabs, the carrier order and the alert settings for all numbers.".into(),
+        (false, n) => format!("Your {n} lines with their passwords, history, alerts and nicknames, the Home tabs, the carrier order and the alert settings for all numbers."),
+    }
+}
+
+/// When the server has lines already.
+pub fn merges(lines: usize, lang: Lang) -> String {
+    match (ar(lang), lines) {
+        (true, 1) => "على الخادم خط واحد بالفعل. الخط الموجود في الجهتين يحتفظ بأحدث قراءة ويجمع السجلين.".into(),
+        (true, n) => format!("على الخادم {n} خطوط بالفعل. الخط الموجود في الجهتين يحتفظ بأحدث قراءة ويجمع السجلين."),
+        (false, 1) => "The server has a line already. A line on both keeps the newest reading and both histories.".into(),
+        (false, n) => format!("The server has {n} lines already. A line on both keeps the newest reading and both histories."),
+    }
+}
+
+pub fn answered(version: &str, lang: Lang) -> String {
+    if ar(lang) { format!("ردّ Klue Server {version}.") } else { format!("Klue Server {version} answered.") }
+}
+
+pub fn connected_to(name: &str, lang: Lang) -> String {
+    if ar(lang) { format!("تم الاتصال بـ {name}") } else { format!("Connected to {name}") }
+}
+
+pub fn version(v: &str, lang: Lang) -> String {
+    if ar(lang) { format!("الإصدار {v}") } else { format!("Version {v}") }
+}
+
+pub fn older_server(v: &str, lang: Lang) -> String {
+    if ar(lang) {
+        format!("يعمل الخادم بالإصدار {v}، وهو أقدم من هذا التطبيق. حدّثه بـ docker pull ثم أعد تشغيل الحاوية.")
+    } else {
+        format!("The server runs {v}, older than this app. Update it with docker pull, then restart the container.")
+    }
+}
+
+pub fn lines_failing(n: usize, lang: Lang) -> String {
+    match (ar(lang), n) {
+        (true, 1) => "خط واحد يتعذر تحديثه".into(),
+        (true, n) => format!("{n} خطوط يتعذر تحديثها"),
+        (false, 1) => "A line is failing to refresh".into(),
+        (false, n) => format!("{n} lines are failing to refresh"),
+    }
+}
+
+pub fn disk_low(free: u64, lang: Lang) -> String {
+    let mb = free / (1024 * 1024);
+    if ar(lang) { format!("القرص يكاد يمتلئ: متبقٍ {mb} ميجابايت") } else { format!("The disk is nearly full: {mb} MB left") }
+}
+
+pub fn channel_failing(channel: &str, error: &str, lang: Lang) -> String {
+    if ar(lang) { format!("يتعذر الإرسال عبر {channel}: {error}") } else { format!("{channel} can't send: {error}") }
+}
+
+pub fn connected_now(n: usize, lang: Lang) -> String {
+    match (ar(lang), n) {
+        (true, 0) => "لا يوجد جهاز متصل الآن".into(),
+        (true, 1) => "جهاز واحد متصل الآن".into(),
+        (true, 2) => "جهازان متصلان الآن".into(),
+        (true, n) => format!("{n} أجهزة متصلة الآن"),
+        (false, 1) => "1 connected now".into(),
+        (false, n) => format!("{n} connected now"),
+    }
+}
+
+/// "3 days, 4 hours".
+pub fn duration(d: chrono::Duration, lang: Lang) -> String {
+    use crate::i18n::{Span, count};
+    let mins = d.num_minutes().max(0);
+    let (days, hours, minutes) = (mins / (24 * 60), (mins / 60) % 24, mins % 60);
+    let and = if ar(lang) { " و" } else { ", " };
+    match (days, hours) {
+        (0, 0) => count(minutes.max(1), Span::Minute, lang),
+        (0, h) => count(h, Span::Hour, lang),
+        (d, 0) => count(d, Span::Day, lang),
+        (d, h) => format!("{}{and}{}", count(d, Span::Day, lang), count(h, Span::Hour, lang)),
+    }
+}
+
+pub fn restore_to(at: DateTime<Utc>, lang: Lang) -> String {
+    let date = crate::i18n::date_long(at, lang);
+    if ar(lang) { format!("عُد إلى ما كان عليه هذا الجهاز يوم {date}") } else { format!("Go back to how this computer was on {date}") }
+}
+
+pub fn erase_hint(others: usize, lang: Lang) -> String {
+    let base = if ar(lang) {
+        "خطوطه وكلمات المرور وإعدادات تيليجرام والبريد والـ Webhooks."
+    } else {
+        "Its lines, passwords, and the Telegram, email and webhook settings."
+    };
+    let more = match (ar(lang), others) {
+        (true, 0) => " لا يستخدمه جهاز آخر.".to_string(),
+        (true, 1) => " يستخدمه جهاز آخر وسيفقدها أيضًا.".to_string(),
+        (true, n) => format!(" تستخدمه {n} أجهزة أخرى وستفقدها أيضًا."),
+        (false, 0) => " No other device uses it.".to_string(),
+        (false, 1) => " Another device uses it and loses them too.".to_string(),
+        (false, n) => format!(" {n} other devices use it and lose them too."),
+    };
+    format!("{base}{more}")
+}
+
+pub fn bot(name: &str, lang: Lang) -> String {
+    if ar(lang) { format!("بوتك: ‎@{name}") } else { format!("Your bot: @{name}") }
+}
+
+pub fn link_works_until(at: &str, lang: Lang) -> String {
+    if ar(lang) { format!("يعمل حتى {at}") } else { format!("Works until {at}") }
+}
+
+pub fn not_sent(error: &str, lang: Lang) -> String {
+    if ar(lang) { format!("لم يُرسل: {error}") } else { format!("Didn't send: {error}") }
+}
+
+pub fn millis(ms: u64, lang: Lang) -> String {
+    if ar(lang) { format!("{ms} مللي ثانية") } else { format!("{ms} ms") }
+}
+
+pub fn server_said(detail: &str, lang: Lang) -> String {
+    if ar(lang) { format!("قال الخادم: {detail}") } else { format!("The server said: {detail}") }
+}
+
+pub fn time_zone(tz: &str, lang: Lang) -> String {
+    if ar(lang) { format!("بتوقيت الخادم ({tz})") } else { format!("In the server's time zone ({tz})") }
+}
+
+pub fn email_daily(at: &str, lang: Lang) -> String {
+    if ar(lang) { format!("يُرسل التقرير اليومي الساعة {at}، ويُضبط من التقارير.") } else { format!("The daily report goes at {at}, set in Reports.") }
+}
+
+pub fn seen(ago: &str, lang: Lang) -> String {
+    if ar(lang) { format!("آخر ظهور منذ {ago}") } else { format!("Seen {ago} ago") }
+}
+
+pub fn connected_text(added: usize, merged: usize, lang: Lang) -> String {
+    match (ar(lang), merged) {
+        (true, 0) if added == 0 => "لم تكن على هذا الجهاز خطوط، وصار يعرض خطوط الخادم. من الآن تتم التحديثات هناك.".to_string(),
+        (false, 0) if added == 0 => "This computer had no lines; it shows the server's now. From now on, refreshes happen there.".to_string(),
+        (true, 0) => format!("وصلت خطوط هذا الجهاز إلى الخادم ({added}). من الآن تتم التحديثات هناك."),
+        (true, _) => format!("وصلت خطوط هذا الجهاز إلى الخادم: {added} جديدة و{merged} دُمجت مع خطوط كانت عليه. من الآن تتم التحديثات هناك."),
+        (false, 0) => format!("This computer's lines are on the server ({added}). From now on, refreshes happen there."),
+        (false, _) => format!("This computer's lines are on the server: {added} new, and {merged} merged with lines it had. From now on, refreshes happen there."),
+    }
+}
+
+/// "5 min", "3 hours", "2 days": how long ago, roughly.
+pub fn ago(d: chrono::Duration, lang: Lang) -> String {
+    use crate::i18n::{Span, count};
+    let mins = d.num_minutes().max(1);
+    if mins < 60 {
+        count(mins, Span::Minute, lang)
+    } else if mins < 48 * 60 {
+        count(mins / 60, Span::Hour, lang)
+    } else {
+        count(mins / (24 * 60), Span::Day, lang)
+    }
+}
+
+/// What went wrong talking to the server, for people.
+pub fn error(e: &crate::server::Error, lang: Lang) -> String {
+    use crate::server::Error;
+    let w = words(lang);
+    match e {
+        Error::Unreachable(_) => w.unreachable.to_string(),
+        Error::WrongServer => w.wrong_server.to_string(),
+        Error::WrongKey => w.wrong_key.to_string(),
+        Error::Fetch(e) => crate::i18n::error_title(e, lang).to_string(),
+        Error::Server(detail) => server_said(detail, lang),
+    }
+}

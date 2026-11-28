@@ -90,14 +90,14 @@ fn run(data_dir: PathBuf, port: u16, demo: bool) -> Result<(), String> {
 
         let tls = RustlsConfig::from_pem(id.cert_pem.into_bytes(), id.key_pem.into_bytes()).await.map_err(|e| format!("bad certificate: {e}"))?;
         let handle = Handle::new();
-        tokio::spawn(shutdown(handle.clone()));
+        tokio::spawn(shutdown(handle.clone(), state.clone()));
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         axum_server::bind_rustls(addr, tls).handle(handle).serve(api::router(state).into_make_service()).await.map_err(|e| format!("can't listen on {addr}: {e}"))
     })
 }
 
 /// Stops on Ctrl+C or `docker stop`, letting requests in flight finish.
-async fn shutdown(handle: Handle<SocketAddr>) {
+async fn shutdown(handle: Handle<SocketAddr>, state: std::sync::Arc<state::State>) {
     let ctrl_c = tokio::signal::ctrl_c();
     #[cfg(unix)]
     let term = async {
@@ -112,5 +112,7 @@ async fn shutdown(handle: Handle<SocketAddr>) {
         _ = term => {},
     }
     tracing::info!("stopping");
+    // Event streams never finish by themselves; the apps see the server go at once.
+    let _ = state.closing.send(true);
     handle.graceful_shutdown(Some(Duration::from_secs(10)));
 }

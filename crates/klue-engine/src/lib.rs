@@ -7,6 +7,6 @@ pub mod ops;
 pub mod passwords;
 pub mod remote;
 
-pub use engine::{CaptchaRequest, Engine, Snapshot, TICK};
+pub use engine::{CaptchaRequest, Engine, Remote, Snapshot, TICK};
 pub use ops::Op;
 pub use passwords::PasswordStore;

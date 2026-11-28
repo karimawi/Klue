@@ -79,6 +79,13 @@ fn chats(state: &State) -> Vec<TelegramChat> {
     state.settings().telegram.chats
 }
 
+/// Asks Telegram whose token this is: the bot's username, or why it was refused.
+pub async fn check_token(token: &str) -> Result<String, String> {
+    let api = Api::new(token)?;
+    let me = tokio::time::timeout(Duration::from_secs(20), api.call("getMe", json!({}))).await.map_err(|_| "Telegram didn't answer".to_string())??;
+    me["username"].as_str().map(String::from).ok_or_else(|| "Telegram didn't name the bot".to_string())
+}
+
 /// Runs the bot while there's a token, and starts over when it changes.
 pub async fn run(state: Arc<State>) {
     loop {

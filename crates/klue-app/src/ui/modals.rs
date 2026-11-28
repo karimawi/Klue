@@ -6,12 +6,12 @@ use std::collections::BTreeMap;
 use iced::{
     Alignment, Color, Element, Length, Task,
     font::Weight,
-    widget::{Space, button, column, container, image, row, scrollable, text_input},
+    widget::{Space, button, column, container, image, scrollable, text_input},
 };
 use klue_engine::Op;
 use klue_core::{
     Carrier, FetchError, Unit, format,
-    store::{AlertPrefs, BundleAlert, Clock, Lang, LeadUnit, RefreshEvery, Theme, ThresholdMode},
+    store::{AlertPrefs, BundleAlert, Lang, LeadUnit, RefreshEvery, ThresholdMode},
 };
 
 use super::{Ctx, El, gap, hline, window::field};
@@ -34,7 +34,7 @@ pub enum Modal {
     Add(super::add::Wizard),
     Rename(RenameForm),
     Alerts(AlertsForm),
-    Settings(SettingsForm),
+    Settings(Box<super::settings::SettingsForm>),
     Archived(ArchivedList),
     Export(super::transfer::ExportForm),
     Import(super::transfer::ImportForm),
@@ -45,14 +45,6 @@ pub enum Modal {
 pub struct ArchivedList {
     /// The number whose Remove was pressed once.
     confirm_remove: Option<String>,
-}
-
-pub struct SettingsForm {
-    /// Text in the all-numbers threshold and lead-time fields.
-    percent: String,
-    lead: String,
-    /// "Apply to all numbers" was pressed and nothing changed since.
-    applied: bool,
 }
 
 pub struct RenameForm {
@@ -98,19 +90,7 @@ pub enum Msg {
     /// The dashboard switch; saved right away.
     ToggleReminder(String),
 
-    Startup,
-    KeepInTray,
-    RefreshEvery(RefreshEvery),
-    Clock(Clock),
-    /// Alerts for all numbers: saved as they change, applied to every number on AllApply.
-    AllMain,
-    AllOthers,
-    AllPercent(String),
-    AllReminder,
-    AllLead(String),
-    AllLeadUnit(LeadUnit),
-    AllRenewalDay,
-    AllApply,
+    Settings(Box<super::settings::Msg>),
 }
 
 impl Modal {
@@ -140,14 +120,8 @@ impl Modal {
             ModalKind::Export(ids) => Modal::Export(super::transfer::ExportForm::new(ids)),
             ModalKind::Group(id) => Modal::Group(super::home::GroupForm::new(id, &snap.data)),
             ModalKind::GroupLines(id) => Modal::GroupLines(super::home::LinesPicker::new(id, &snap.data)),
-            ModalKind::Settings => {
-                let alerts = snap.data.settings.alerts;
-                Modal::Settings(SettingsForm {
-                    percent: format::amount_short(alerts.percent_or_default(), Unit::Gb),
-                    lead: alerts.renewal.value.to_string(),
-                    applied: false,
-                })
-            }
+            ModalKind::Settings => Modal::Settings(Box::new(super::settings::SettingsForm::new(super::settings::Section::General, snap))),
+            ModalKind::SettingsAt(section) => Modal::Settings(Box::new(super::settings::SettingsForm::new(section, snap))),
         }
     }
 }
@@ -157,6 +131,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         Msg::Add(m) => return super::add::update(app, m),
         Msg::Transfer(m) => return super::transfer::update(app, m),
         Msg::Home(m) => return super::home::update(app, m),
+        Msg::Settings(m) => return super::settings::update(app, *m),
         other => other,
     };
     let shared = app.shared.clone();
@@ -241,46 +216,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
             shared.apply(Op::SetReminder { id, on });
         }
 
-        (_, Msg::Startup) => {
-            let on = !shared.settings().launch_at_startup;
-            app::set_launch_at_startup(&shared, on);
-        }
-        (_, Msg::KeepInTray) => shared.update(|d| d.settings.keep_in_tray = !d.settings.keep_in_tray),
-        (_, Msg::RefreshEvery(r)) => shared.apply(Op::SetRefreshAll { every: r }),
-        (_, Msg::Clock(c)) => shared.update(|d| d.settings.clock = c),
-
-        (Modal::Settings(f), msg @ (Msg::AllMain | Msg::AllOthers | Msg::AllPercent(_) | Msg::AllReminder | Msg::AllLead(_) | Msg::AllLeadUnit(_) | Msg::AllRenewalDay)) => {
-            f.applied = false;
-            let mut alerts = shared.settings().alerts;
-            match msg {
-                Msg::AllMain => alerts.main_quota = !alerts.main_quota,
-                Msg::AllOthers => alerts.other_bundles = !alerts.other_bundles,
-                Msg::AllPercent(text) => {
-                    let text: String = text.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(5).collect();
-                    if let Ok(n) = text.parse::<f64>() {
-                        alerts.percent = Some(n.clamp(0.0, 100.0));
-                    }
-                    f.percent = text;
-                }
-                Msg::AllReminder => alerts.renewal.enabled = !alerts.renewal.enabled,
-                Msg::AllLead(text) => {
-                    let text: String = text.chars().filter(char::is_ascii_digit).take(3).collect();
-                    if let Ok(n) = text.parse::<u32>() {
-                        alerts.renewal.value = n.max(1);
-                    }
-                    f.lead = text;
-                }
-                Msg::AllLeadUnit(u) => alerts.renewal.unit = u,
-                Msg::AllRenewalDay => alerts.renewal_day = !alerts.renewal_day,
-                _ => {}
-            }
-            shared.apply(Op::SetAlertDefaults { alerts });
-        }
-        (Modal::Settings(f), Msg::AllApply) => {
-            // Every number gets what the field shows.
-            shared.apply(Op::ApplyAlertDefaults);
-            f.applied = true;
-        }
         _ => {}
     }
     Task::none()
@@ -292,7 +227,7 @@ pub fn view<'a>(ctx: &Ctx<'a>) -> Option<El<'a>> {
         Modal::Add(w) => Some(super::add::view(ctx, w)),
         Modal::Rename(f) => ctx.app.snap.data.account(&f.id).map(|a| rename(ctx, f, a)),
         Modal::Alerts(f) => ctx.app.snap.data.account(&f.id).map(|a| alerts(ctx, f, a)),
-        Modal::Settings(f) => Some(settings(ctx, f)),
+        Modal::Settings(f) => Some(super::settings::view(ctx, f)),
         Modal::Archived(f) => Some(archived(ctx, f)),
         Modal::Export(f) => Some(super::transfer::export_view(ctx, f)),
         Modal::Import(f) => Some(super::transfer::import_view(ctx, f)),
@@ -451,7 +386,7 @@ fn rename<'a>(ctx: &Ctx<'a>, f: &'a RenameForm, account: &'a klue_core::store::A
 // Alerts
 
 /// A small number field, faded while its setting is off.
-fn number_field<'a>(ctx: &Ctx<'a>, value: &str, on_input: impl Fn(String) -> Message + 'a, width: f32, dim: bool) -> El<'a> {
+pub(super) fn number_field<'a>(ctx: &Ctx<'a>, value: &str, on_input: impl Fn(String) -> Message + 'a, width: f32, dim: bool) -> El<'a> {
     let p = ctx.p;
     text_input("", value)
         .on_input(on_input)
@@ -561,157 +496,6 @@ fn alerts<'a>(ctx: &Ctx<'a>, f: &'a AlertsForm, account: &'a klue_core::store::A
     let foot = ctx.row(vec![super::fill_x(), ctx.outline(s.cancel, Some(Message::CloseModal)).into(), ctx.primary(s.save, Some(Message::Modal(Msg::AlertsSave))).into()]).spacing(8);
     let kicker = format!("{carrier_name} · {}", account.pretty_number());
     dialog(ctx, 560.0, kicker, account.display_name(), Some(Message::CloseModal), body.into(), foot.into())
-}
-
-// ---------------------------------------------------------------------------------------
-// Settings
-
-fn settings<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
-    let p = ctx.p;
-    let s = ctx.s;
-    let settings = &ctx.app.snap.data.settings;
-    let cards: Vec<El<'a>> = [(Theme::Light, s.light), (Theme::Dark, s.dark), (Theme::Match, s.match_long)]
-        .into_iter()
-        .map(|(t, name)| {
-            let on = settings.theme == t;
-            let swatches = row(theme::swatches(t).into_iter().map(|c| container(Space::new()).width(Length::Fill).height(46).style(move |_| theme::fill(c, 0.0)).into())).width(Length::Fill);
-            let card = column![swatches, container(ctx.text(name, 13.0, if on { Weight::ExtraBold } else { Weight::Normal }, p.tx)).padding([8, 10]).width(Length::Fill).align_x(ctx.start())];
-            button(card)
-                .padding(0)
-                .width(Length::FillPortion(1))
-                .style(move |_, _| button::Style { border: theme::border(if on { p.ac } else { p.dv }, 2.0, 12.0), ..Default::default() })
-                .on_press(Message::SetTheme(t))
-                .into()
-        })
-        .collect();
-    let langs = ctx.segmented(vec![
-        ("English".to_string(), settings.lang == Lang::En, Some(Message::SetLang(Lang::En))),
-        ("العربية".to_string(), settings.lang == Lang::Ar, Some(Message::SetLang(Lang::Ar))),
-    ], 36.0, 13.5);
-    let every = ctx.segmented(
-        RefreshEvery::ALL.into_iter().map(|r| (i18n::every_label(r, ctx.lang).to_string(), settings.refresh == r, Some(Message::Modal(Msg::RefreshEvery(r))))).collect(),
-        36.0,
-        13.0,
-    );
-    // Each format shown with the time now.
-    let clocks = ctx.segmented(
-        [Clock::H24, Clock::H12]
-            .into_iter()
-            .map(|c| (i18n::clock(ctx.now, c, ctx.lang), settings.clock == c, Some(Message::Modal(Msg::Clock(c)))))
-            .collect(),
-        36.0,
-        13.0,
-    );
-    let sys = |text: &str, on: bool, msg: Msg| -> El<'a> {
-        container(ctx.row(vec![container(ctx.body(text.to_string(), 13.5)).width(Length::Fill).align_x(ctx.start()).into(), ctx.toggle(on, Message::Modal(msg))]).spacing(12))
-            .padding([10, 0])
-            .into()
-    };
-    let body = column![
-        column![label(ctx, s.theme), gap(8.0), ctx.row(cards).spacing(8), gap(8.0), ctx.muted(s.match_hint, 12.0)].align_x(ctx.start()),
-        ctx.row(vec![
-            column![label(ctx, s.language), gap(6.0), langs].width(Length::FillPortion(1)).into(),
-            column![label(ctx, s.time_format), gap(6.0), clocks].width(Length::FillPortion(1)).into(),
-        ])
-        .spacing(12)
-        .align_y(Alignment::Start),
-        column![label(ctx, s.check_every), gap(6.0), ctx.row(vec![every, ctx.muted(s.check_every_hint, 12.0).into()]).spacing(12)].align_x(ctx.start()),
-        column![
-            hline(p.dv, 2.0),
-            sys(s.startup, settings.launch_at_startup, Msg::Startup),
-            hline(p.dvs, 1.0),
-            sys(s.tray, settings.keep_in_tray, Msg::KeepInTray),
-            hline(p.dvs, 1.0)
-        ],
-        all_alerts(ctx, f),
-        super::transfer::settings_section(ctx),
-        about(ctx),
-    ]
-    .spacing(16);
-    let foot = ctx.row(vec![container(ctx.muted(s.disclaimer, 11.5)).width(Length::Fill).align_x(ctx.start()).into(), ctx.primary(s.done, Some(Message::CloseModal)).into()]).spacing(12);
-    dialog(ctx, 540.0, s.app.to_string(), s.settings_title.to_string(), Some(Message::CloseModal), body.into(), foot.into())
-}
-
-/// Alerts for all numbers. Saved as they change; Apply gives them to every number.
-fn all_alerts<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
-    let p = ctx.p;
-    let s = ctx.s;
-    let a = ctx.app.snap.data.settings.alerts;
-    let line = |items: Vec<El<'a>>| -> El<'a> { container(ctx.row(items).spacing(10).align_y(Alignment::Center)).padding([10, 0]).into() };
-    let percent = number_field(ctx, &f.percent, |t| Message::Modal(Msg::AllPercent(t)), 52.0, !(a.main_quota || a.other_bundles));
-    let lead = number_field(ctx, &f.lead, |t| Message::Modal(Msg::AllLead(t)), 52.0, !a.renewal.enabled);
-    let units = ctx.segmented(
-        [(LeadUnit::Days, s.days), (LeadUnit::Hours, s.hours)]
-            .into_iter()
-            .map(|(u, label)| (label.to_string(), a.renewal.unit == u, Some(Message::Modal(Msg::AllLeadUnit(u)))))
-            .collect(),
-        32.0,
-        12.5,
-    );
-    let apply = ctx.row(vec![
-        container(ctx.muted(if f.applied { s.applied_all } else { s.all_alerts_hint }, 12.0)).width(Length::Fill).align_x(ctx.start()).into(),
-        ctx.outline(s.apply_all, (!ctx.app.snap.data.accounts.is_empty()).then_some(Message::Modal(Msg::AllApply))).into(),
-    ])
-    .spacing(12)
-    .align_y(Alignment::Center);
-    column![
-        ctx.caps(s.all_alerts),
-        gap(6.0),
-        hline(p.dv, 2.0),
-        line(vec![ctx.toggle(a.main_quota, Message::Modal(Msg::AllMain)), ctx.semi(s.all_low_quota, 13.5).into(), percent, ctx.muted(s.percent_left, 13.5).into()]),
-        hline(p.dvs, 1.0),
-        line(vec![ctx.toggle(a.other_bundles, Message::Modal(Msg::AllOthers)), ctx.body(s.all_other_bundles, 13.5).into()]),
-        hline(p.dvs, 1.0),
-        line(vec![ctx.toggle(a.renewal.enabled, Message::Modal(Msg::AllReminder)), ctx.semi(s.remind_me, 13.5).into(), lead, units, ctx.muted(s.before_renewal, 13.5).into()]),
-        hline(p.dvs, 1.0),
-        line(vec![ctx.toggle(a.renewal_day, Message::Modal(Msg::AllRenewalDay)), ctx.body(s.renew_day, 13.5).into()]),
-        hline(p.dvs, 1.0),
-        gap(10.0),
-        apply,
-    ]
-    .align_x(ctx.start())
-    .into()
-}
-
-/// Version, author, links and the update check.
-fn about<'a>(ctx: &Ctx<'a>) -> El<'a> {
-    let p = ctx.p;
-    let s = ctx.s;
-    let link = |label: &'a str, url: &'static str| -> El<'a> {
-        button(ctx.row(vec![ctx.text(label, 13.0, Weight::Semibold, p.ac_tx).into(), ctx.icon(Icon::Link, 13.0, p.ac_tx)]).spacing(6).align_y(Alignment::Center))
-            .padding([6, 10])
-            .style(theme::ghost(p.ac_tx, p.sf, 8.0))
-            .on_press(Message::OpenUrl(url))
-            .into()
-    };
-    let (status, action): (String, El<'a>) = match &ctx.app.update {
-        app::UpdateState::Checking => (s.checking_updates.into(), ctx.outline(s.check_updates, None).into()),
-        app::UpdateState::UpToDate => (s.up_to_date.into(), ctx.outline(s.check_updates, Some(Message::CheckUpdates { manual: true })).into()),
-        app::UpdateState::CheckFailed => (s.update_check_failed.into(), ctx.outline(s.check_updates, Some(Message::CheckUpdates { manual: true })).into()),
-        update @ (app::UpdateState::Available { .. } | app::UpdateState::Failed { .. } | app::UpdateState::Opened { .. }) => (
-            update.release().map(|r| i18n::update_available(&r.version.to_string(), ctx.lang)).unwrap_or_default(),
-            ctx.primary(s.view_update, Some(Message::ShowUpdate)).into(),
-        ),
-        app::UpdateState::Downloading { .. } | app::UpdateState::Installing { .. } => (s.update_downloading.into(), ctx.outline(s.check_updates, None).into()),
-        app::UpdateState::Idle => (String::new(), ctx.outline(s.check_updates, Some(Message::CheckUpdates { manual: true })).into()),
-    };
-    let who = column![
-        ctx.row(vec![super::logo(18.0), ctx.bold("Klue", 16.0).into(), ctx.muted(i18n::version_label(crate::about::VERSION, ctx.lang), 12.5).into()]).spacing(8).align_y(Alignment::Center),
-        ctx.row(vec![ctx.muted(s.made_by, 13.0).into(), ctx.semi(crate::about::AUTHOR, 13.0).into()]).spacing(5),
-    ]
-    .spacing(4)
-    .align_x(ctx.start());
-    column![
-        ctx.caps(s.about),
-        gap(6.0),
-        hline(p.dv, 2.0),
-        gap(10.0),
-        ctx.row(vec![container(who).width(Length::Fill).align_x(ctx.start()).into(), link(s.repo_link, crate::about::REPO), link(s.website_link, crate::about::WEBSITE)]).spacing(6).align_y(Alignment::Center),
-        gap(10.0),
-        ctx.row(vec![container(ctx.muted(status, 12.5)).width(Length::Fill).align_x(ctx.start()).into(), action]).spacing(12).align_y(Alignment::Center),
-    ]
-    .align_x(ctx.start())
-    .into()
 }
 
 // ---------------------------------------------------------------------------------------

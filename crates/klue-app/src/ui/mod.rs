@@ -9,6 +9,7 @@ pub mod home;
 pub mod min_height;
 pub mod modals;
 pub mod popup;
+pub mod settings;
 pub mod smooth;
 pub mod transfer;
 pub mod window;
@@ -153,6 +154,14 @@ impl<'a> Ctx<'a> {
         )
         .gap(6)
         .into()
+    }
+
+    /// A tooltip with a sentence or two, wrapped.
+    pub fn tip_long(&self, content: impl Into<El<'a>>, label: String) -> El<'a> {
+        let p = self.p;
+        tooltip(content, container(self.text(label, 12.0, Weight::Semibold, self.p.bg).line_height(1.4)).max_width(320).padding([6, 10]).style(move |_| theme::tooltip(p)), tooltip::Position::Bottom)
+            .gap(6)
+            .into()
     }
 
     pub fn primary(&self, label: impl text::IntoFragment<'a>, on_press: Option<Message>) -> button::Button<'a, Message> {

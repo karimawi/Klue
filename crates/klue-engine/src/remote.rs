@@ -243,6 +243,9 @@ pub struct Health {
     /// Free space where the server keeps its data.
     pub disk_free: Option<u64>,
     pub problems: Vec<Problem>,
+    /// The time zone daily reports go by (`Africa/Cairo`).
+    #[serde(default)]
+    pub time_zone: Option<String>,
 }
 
 impl Health {
