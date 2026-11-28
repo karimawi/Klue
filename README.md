@@ -77,6 +77,7 @@ The log shows the server's key. In Klue, open **Settings → Server**, give it t
 | ![Match theme, low quota](docs/screenshots/match-we-low-quota.png) | ![Dark theme, Vodafone](docs/screenshots/dark-vodafone.png) |
 | ![Bundles and payments](docs/screenshots/vodafone-bundles-payments.png) | ![Arabic](docs/screenshots/arabic-rtl.png) |
 | ![Alerts](docs/screenshots/alerts.png) | ![Borrowed Flex bundle](docs/screenshots/vodafone-flex-borrowed.png) |
+| ![Klue Server in Settings](docs/screenshots/server.png) | ![Telegram in Settings](docs/screenshots/server-telegram.png) |
 | <img src="docs/screenshots/tray-quick-view.png" alt="Tray quick view" width="240"> | |
 
 ## Download
