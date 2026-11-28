@@ -33,6 +33,18 @@ cargo test -p klue-core --lib we_model
 
 The model is trained in `tools/captcha-model` and ships as `crates/klue-core/assets/we_captcha.onnx`. Real labelled samples live in `crates/klue-core/tests/captchas/`.
 
+## Klue Server
+
+```sh
+KLUE_DATA=/tmp/klue-server cargo run -p klue-server -- run --demo   # made-up lines, https on port 8443
+KLUE_DATA=/tmp/klue-server cargo run -p klue-server -- key          # the key, for Settings → Server
+cargo test -p klue-engine -p klue-server
+```
+
+`KLUE_DATA` (`/data` in the image) holds the key, the certificate, the sealed vault and the settings. `KLUE_PORT` changes the port, and `KLUE_ADDRESS` puts the address in the key. `KLUE_TELEGRAM_API` points the bot at a stand-in for Telegram's API, for tests. The daily report follows `TZ`. The image is built from `crates/klue-server/Dockerfile`, from the root of the repository; [server.md](server.md) has the design.
+
+The app keeps its link to a server in `server.json` next to its data, the changes waiting for it in `server-queue.json`, and the data from before it connected in `klue.before-server.json`.
+
 ## Releasing
 
 1. Bump `version` in the root `Cargo.toml`.
@@ -46,3 +58,4 @@ The workflow builds Windows, macOS and Linux packages and publishes them as a pr
 - Don't use `Text::align_x` on one-line Arabic text; let the container place it.
 - In a mirrored row, a Fill-height child placed before content-sized siblings gets no height.
 - Canvas text needs a finite `max_width`, or Arabic crashes tiny-skia.
+- Under Xvfb, a debug build sometimes draws a click's result only on the next input. Release builds don't; move the pointer before a screenshot.

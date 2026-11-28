@@ -13,6 +13,10 @@ docker run -d --name klue-server --restart unless-stopped \
 docker logs klue-server
 ```
 
+The daily report goes out by the container's clock, `Africa/Cairo` unless `-e TZ=…` says
+otherwise. `-e KLUE_ADDRESS=203.0.113.7:8443` puts the address in the key, so the app only
+needs the key.
+
 On its first start the server makes three things and keeps them in `/data`:
 
 - a **key**, which is what the app asks for;
@@ -40,13 +44,17 @@ connected right now.
 Settings → Server → Connect:
 
 1. The server's address (`203.0.113.7` or `klue.example.com`, with `:8443` unless it's on
-   another port) and the key. Klue checks both before going on.
-2. A name for the server, shown in the title bar and messages ("Home VPS").
+   another port) and the key. A key with the address in it fills the address in. Klue checks
+   that the address answers with the key's certificate, and that the server takes the key,
+   before going on.
+2. A name for the server, shown in the title bar and messages ("Home VPS"). A new server
+   also takes this computer's language and time format for its messages.
 3. What's copied. Everything on this computer goes to the server: every line with its
    password, history, alerts, nickname, refresh interval and archived state, the Home tabs,
    the carrier order and the alert settings for all numbers. If the server already has lines
    (another computer connected first), the two are merged: a line on both keeps the newest
    reading and both histories.
+4. Whether this computer keeps the passwords too (on by default; see below).
 
 Nothing is deleted from this computer. Its data stays as it was, set aside, so connecting can
 be undone exactly (see below).
@@ -55,11 +63,13 @@ be undone exactly (see below).
 
 Connected, the title bar shows a cloud icon before "Synced 2 min ago". Its tooltip:
 
-> You set up Klue Server on **Home VPS**. All refreshes happen over there and only the final
-> data comes to this computer.
+> You set up Klue Server on **Home VPS**. All refreshes happen over there, and only the final
+> data is pulled to this device.
 
-When the server can't be reached, the icon is crossed out and the text reads "Offline ·
-showing 10:42". Its tooltip says so and offers **Refresh here**.
+When the server can't be reached, the icon is crossed out, the text reads "Offline · showing
+10:42" (when the server last answered) and **Refresh here** takes the place of Refresh all.
+The tooltip says how many changes made here are waiting. Clicking the cloud opens Settings →
+Server.
 
 ### When the server can't be reached
 
@@ -67,11 +77,14 @@ This computer keeps a full copy of what the server last sent (the mirror), so Kl
 shows the last data whether or not the server answers. While it's away:
 
 - **Refresh here** signs in from this computer, as Klue did before the server. It needs the
-  passwords, so the server sends them to each connected computer, sealed, and they're kept in
-  that computer's credential store. (Settings → Server → "Keep passwords on this computer"
-  turns this off; Refresh here then only works for lines added from this computer.)
-- Changes (renaming, alerts, Home tabs, adding lines) wait for the server: they're greyed out
-  with a note, so two copies never disagree.
+  passwords: with "Keep passwords on this computer" on (the default), the server gives each
+  computer the passwords of lines it hasn't got, over the pinned connection, and they're
+  kept in that computer's credential store. Turned off, they're removed from this computer
+  and the lines wait for the server.
+- Changes made here (renaming, alerts, Home tabs, the refresh interval, adding or importing
+  lines) show at once and wait in a queue on this computer, kept on disk across restarts.
+  They're sent in order once the server answers, before anything is fetched from it, so
+  nothing made here is overwritten.
 - When the server is back, readings taken here go to it. The newest reading of a line wins
   and the history samples are merged, so the graphs have no gap. Alerts shown here are marked
   as sent, so the server doesn't send them again.
@@ -115,19 +128,24 @@ refreshes.
 ### Server
 
 Not connected, the section explains what the server is and shows the `docker run` line with a
-copy button, then the connect form. Connected but unreachable, it shows `docker start
-klue-server` (and `docker logs klue-server` for the key) with copy buttons.
+copy button, then the connect form. Connected but unreachable, it says why (nothing answered,
+another certificate, or the key refused) and shows `docker start klue-server` and `docker logs
+klue-server` with copy buttons, and **Try again**. A refused key can be entered again there,
+after `klue-server new-key`.
 
 Connected, it shows:
 
 - the name (editable), address and version, with an update notice if the server is older
   than the app;
 - **Health**: OK, or what's wrong (lines failing to refresh, a channel failing to send, the
-  disk filling up, the proxy unreachable);
+  disk filling up);
 - **Uptime** since the container started, and the time of the last refresh;
 - **Devices**: how many are connected now, and the ones seen in the last 30 days with when;
 - **Proxy** for carrier requests (below);
 - Keep passwords on this computer; Switch back to this computer.
+
+Changes to the server's settings, on any of its sections, are saved together with **Save**
+at the bottom of the dialog, which shows while there are any. **Send a test** saves first.
 
 ### Proxy
 
@@ -146,10 +164,12 @@ Each kind of alert (a bundle running low, a renewal coming up, renewal day) can 
 
 ## Telegram
 
-1. Make a bot with @BotFather and paste its token. Klue checks it and shows the bot's name.
-2. Klue shows a link (`t.me/<bot>?start=<code>`) and a QR code. Opening it and pressing Start
-   links that chat. Only linked chats get answers; anyone else is told the bot is private.
-   More chats can be linked the same way, and removed from Settings.
+1. Make a bot with @BotFather and paste its token. The server checks it with Telegram before
+   keeping it, and Settings shows the bot's name.
+2. Klue shows a link (`t.me/<bot>?start=<code>`) and a QR code, good for 10 minutes. Opening
+   it and pressing Start links that chat, and it appears in Settings by itself. Only linked
+   chats get answers; anyone else is told the bot is private. More chats can be linked the
+   same way, and removed from Settings.
 
 The bot sends alerts as set up, and the daily report if it's turned on. It also has a menu:
 
@@ -172,8 +192,8 @@ code") and to any open app.
 Email is for alerts and the daily report only. SMTP host, port, security (TLS, STARTTLS or
 none), username, password, sender and recipients, with a **Send a test** button.
 
-The daily report goes at the chosen time in the server's time zone (taken from the computer
-that connected it, and editable). Its body is a table of every included line: what's left of
+The daily report goes at the chosen time in the server's time zone: the container's `TZ`,
+`Africa/Cairo` unless set otherwise. Settings → Reports shows which. Its body is a table of every included line: what's left of
 the main bundle, the share left, when it renews, and the balance. The PDF report is attached.
 Plain text is sent alongside the HTML for clients that don't show HTML.
 
@@ -211,7 +231,9 @@ Everything the server sends says where it came from, with "Klue" linking to
 
 ## Security
 
-- The key is a long random secret; the app sends it over HTTPS to a certificate it pins.
+- The key is a long random secret; the app sends it over HTTPS to a certificate it pins. Each
+  computer keeps it in its credential store (or, with none, in `server.json`, readable only
+  by its owner).
 - Passwords on the server are sealed with XChaCha20-Poly1305 under the vault key. That
   protects copies and backups of the data file, not someone who controls the VPS: the server
   has to be able to read the passwords to sign in by itself.
@@ -237,13 +259,15 @@ The app reads a `Snapshot` and redraws when a revision counter moves, local or n
 
 - `GET /v1/events` is a server-sent event stream: new revisions, lines refreshing, alerts for
   the desktop, captchas to solve.
-- On a new revision, `GET /v1/sync?since=<rev>` returns what changed: the lines changed since
-  then without their history, the history samples recorded since, removed lines, and the Home
-  tabs and settings if they changed. The first sync, or one after a long gap, sends
-  everything. History samples are merged by time, so sending one twice does no harm.
+- On a new revision, `GET /v1/sync?epoch=<epoch>&rev=<rev>` returns what changed: the lines
+  changed since then without their history, the history samples recorded since, removed
+  lines, and the Home tabs and settings if they changed. The first sync, one after a long gap
+  or after the server restarted (a new epoch) sends everything. History samples are merged by
+  time, so sending one twice does no harm.
 - Changes go up as `POST /v1/ops`; the app applies them to the mirror at once, and the next
-  revision confirms them.
+  revision confirms them. While the server is away they wait in `server-queue.json`.
 
 Other calls: verify and add a line, refresh, other lines on an account, import and export
-(used to copy everything up and down), readings taken offline, server settings, test
-messages, a report, health, and erase.
+(used to copy everything up and down), the passwords of given lines, readings taken
+offline, server settings and secrets, the proxy test, test messages, a report, health, and
+erase.

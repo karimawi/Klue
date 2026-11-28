@@ -351,7 +351,7 @@ h2 { margin: 12px 0 16px; font-size: clamp(38px, 5.2vw, 64px); font-weight: 800;
 .dark-section .wrap { position: relative; }
 .dark-section .kicker { color: var(--yellow); }
 .dark-section .section-head p { color: var(--on-dark-muted); }
-.road { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.road { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .road-card {
   position: relative;
   display: flex;
@@ -368,6 +368,9 @@ h2 { margin: 12px 0 16px; font-size: clamp(38px, 5.2vw, 64px); font-weight: 800;
 .road-card p { margin: 0; color: var(--on-dark-muted); font-size: 16px; }
 .road-card .icon { border-color: var(--yellow); }
 .soon-tag { position: absolute; top: 26px; right: 24px; padding: 5px 11px; border: 2px solid var(--yellow); border-radius: 999px; color: var(--yellow); font-size: 12px; font-weight: 800; }
+.soon-tag.new { background: var(--yellow); color: var(--ink); }
+.dests { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.dests span { padding: 8px 14px; border: 2px solid var(--dark-line); border-radius: 999px; font-weight: 700; font-size: 14px; }
 .terminal {
   margin: auto 0 0;
   padding: 16px 18px;
