@@ -58,6 +58,9 @@ pub struct Words {
     pub health: &'static str,
     pub all_working: &'static str,
     pub uptime: &'static str,
+    pub cpu: &'static str,
+    pub memory: &'static str,
+    pub measuring: &'static str,
     pub last_refresh: &'static str,
     pub never: &'static str,
     pub devices: &'static str,
@@ -230,6 +233,9 @@ pub static EN: Words = Words {
     health: "Health",
     all_working: "Everything's working",
     uptime: "Up for",
+    cpu: "CPU",
+    memory: "Memory",
+    measuring: "Measuring…",
     last_refresh: "Last refresh",
     never: "Not yet",
     devices: "Devices",
@@ -397,6 +403,9 @@ pub static AR: Words = Words {
     health: "الحالة",
     all_working: "كل شيء يعمل",
     uptime: "يعمل منذ",
+    cpu: "المعالج",
+    memory: "الذاكرة",
+    measuring: "جارٍ القياس…",
     last_refresh: "آخر تحديث",
     never: "ليس بعد",
     devices: "الأجهزة",
@@ -623,10 +632,26 @@ pub fn size(bytes: u64, lang: Lang) -> String {
 }
 
 pub fn free_of(free: u64, total: Option<u64>, lang: Lang) -> String {
-    match (total, ar(lang)) {
-        (Some(t), true) => format!("{} من {}", size(free, lang), size(t, lang)),
-        (Some(t), false) => format!("{} of {}", size(free, lang), size(t, lang)),
-        (None, _) => size(free, lang),
+    match total {
+        Some(t) => part_of(free, t, lang),
+        None => size(free, lang),
+    }
+}
+
+/// "1.1 GB of 3.8 GB".
+pub fn part_of(part: u64, total: u64, lang: Lang) -> String {
+    if ar(lang) { format!("{} من {}", size(part, lang), size(total, lang)) } else { format!("{} of {}", size(part, lang), size(total, lang)) }
+}
+
+/// "2 cores", "نواتان".
+pub fn cores(n: u32, lang: Lang) -> String {
+    match (ar(lang), n) {
+        (false, 1) => "1 core".into(),
+        (false, n) => format!("{n} cores"),
+        (true, 1) => "نواة واحدة".into(),
+        (true, 2) => "نواتان".into(),
+        (true, 3..=10) => format!("{n} أنوية"),
+        (true, n) => format!("{n} نواة"),
     }
 }
 

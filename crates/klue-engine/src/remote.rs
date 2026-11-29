@@ -248,6 +248,21 @@ pub struct Health {
     pub time_zone: Option<String>,
     #[serde(default)]
     pub storage: Option<Storage>,
+    /// The machine's CPU and memory, when the server can read them.
+    #[serde(default)]
+    pub host: Option<Host>,
+}
+
+/// The whole machine the server runs on, the VPS, as its container sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Host {
+    /// Share of all the cores in use over the last few seconds, 0 to 100. `None` until it's
+    /// been measured.
+    pub cpu: Option<f32>,
+    pub cores: u32,
+    pub ram_used: u64,
+    pub ram_total: u64,
 }
 
 /// What the server keeps in its data folder, in bytes. Pictures and reports are made when

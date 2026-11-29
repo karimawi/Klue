@@ -13,6 +13,7 @@
 mod api;
 mod channels;
 mod devices;
+mod host;
 mod identity;
 mod logs;
 mod state;
@@ -92,6 +93,7 @@ fn run(data_dir: PathBuf, port: u16, demo: bool) -> Result<(), String> {
         tokio::spawn(state::follow(state.clone()));
         tokio::spawn(state::schedule(state.clone()));
         tokio::spawn(state::relay_captchas(state.clone()));
+        tokio::spawn(host::measure());
         channels::start(&state);
 
         let tls = RustlsConfig::from_pem(id.cert_pem.into_bytes(), id.key_pem.into_bytes()).await.map_err(|e| format!("bad certificate: {e}"))?;

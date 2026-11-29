@@ -7,6 +7,7 @@ This is a beta. If something looks off, please open an issue.
 - Email has destinations: the daily report and alerts can go to several addresses, each with its own lines and its own choice of alerts
 - A bundle can alert more than once: at 20% and again at 10%, say, or at 5 GB and at 1 GB. Each alert is sent once a cycle, and the dashboard marks each one on the meter. Alerts for all numbers in Settings can have extra shares too
 - A line whose last refresh failed has a caution sign on Home, in its tab and next to its name, saying what went wrong and when. Klue Server's pictures, reports and messages show it too
+- Settings → Server → Health shows how busy the VPS's CPU is and how much of its memory is in use, with nothing more to set up on the machine
 - Settings → Server → Storage shows what the server keeps and the space left on its disk, with Clean up now. Pictures and reports are never kept, and anything left behind is cleaned up every day
 - The command that starts Klue Server now caps Docker's own log at 30 MB; docs/server.md shows how to cap it on a server started before
 - Started with --debug, Klue's console shows Klue Server's log among its own, each of its lines with a cloud. Keys, passwords, tokens and webhook addresses never appear in it

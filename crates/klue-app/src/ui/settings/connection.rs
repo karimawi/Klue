@@ -473,6 +473,18 @@ fn state_of<'a>(ctx: &Ctx<'a>, h: &Health) -> El<'a> {
     let last = h.last_refresh.map_or_else(|| w.never.to_string(), |t| i18n::moment(t, ctx.clock, ctx.lang));
     let fact = |label: &str, value: String| -> El<'a> { column![ctx.muted(label.to_string(), 12.0), ctx.semi(value, 13.5)].spacing(2).width(Length::FillPortion(1)).align_x(ctx.start()).into() };
     rows.push(container(ctx.row(vec![fact(w.uptime, up), fact(w.last_refresh, last)]).spacing(12).align_y(Alignment::Start)).padding([10, 0]).into());
+    // The whole machine, not only Klue Server.
+    if let Some(host) = &h.host {
+        // A tenth of a percent shows a quiet machine is being measured, not stuck at 0.
+        let share = |p: f32| if p < 10.0 { format!("{p:.1}%") } else { format!("{p:.0}%") };
+        let cpu = match host.cpu {
+            Some(p) if host.cores > 0 => format!("{} · {}", share(p), words::cores(host.cores, ctx.lang)),
+            Some(p) => share(p),
+            None => w.measuring.to_string(),
+        };
+        let memory = words::part_of(host.ram_used, host.ram_total, ctx.lang);
+        rows.push(container(ctx.row(vec![fact(w.cpu, cpu), fact(w.memory, memory)]).spacing(12).align_y(Alignment::Start)).padding([10, 0]).into());
+    }
     group(ctx, w.health, rows)
 }
 

@@ -150,6 +150,7 @@ async fn health(Axum(state): Shared) -> Json<Health> {
         problems,
         time_zone: std::env::var("TZ").ok().filter(|tz| !tz.is_empty()),
         storage: Some(crate::storage::usage(&state)),
+        host: crate::host::now(),
     })
 }
 

@@ -146,6 +146,9 @@ Connected, it shows:
 - **Health**: OK, or what's wrong (lines failing to refresh, a channel failing to send, the
   disk filling up);
 - **Uptime** since the container started, and the time of the last refresh;
+- **CPU** and **Memory**: how busy the whole VPS is and how much of its memory is in use. The
+  container shares the machine's kernel, so it reads these from `/proc` with nothing more to
+  set up;
 - **Devices**: how many are connected now, and the ones seen in the last 30 days with when;
 - **Storage**: what the server keeps and the space left on the disk, with **Clean up now**
   ([Storage](#storage));
