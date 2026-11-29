@@ -30,6 +30,105 @@ the certificate's fingerprint, so the app checks it's talking to this server and
 even over a bare IP address. Anyone with the key can use the server, so it's treated like a
 password: `klue-server new-key` makes a new one, and every device has to be given it again.
 
+## Updating
+
+Everything the server keeps is in `/data`: its key and certificate, the vault with the saved
+passwords and secrets, the lines and their history, the settings and the devices. The
+`docker run` line above puts `/data` in the `klue-data` volume. An update replaces the
+container and keeps the volume, so the key stays the same, every app reconnects by itself,
+and settings from an older version are brought up to date when the new one starts. While it
+restarts, the apps show the server as away and keep the changes made in them until it's
+back.
+
+**1. See how the server was started**, since the new container needs the same data and
+options:
+
+```sh
+docker inspect klue-server --format '{{range .Mounts}}{{if .Name}}volume {{.Name}}{{else}}folder {{.Source}}{{end}} -> {{.Destination}}{{println}}{{end}}'
+docker inspect klue-server --format '{{range .Config.Env}}{{println .}}{{end}}'
+docker port klue-server
+```
+
+- `volume klue-data -> /data`: use `-v klue-data:/data`, as above.
+- `volume` followed by a long string of letters and digits: the server was started without
+  `-v`, and Docker named the volume itself. Use that name: `-v <that name>:/data`.
+- `folder /some/path -> /data`: use `-v /some/path:/data`.
+- The second command also lists the image's own `PATH`, `KLUE_DATA` and `TZ=Africa/Cairo`.
+  Pass again only a `KLUE_ADDRESS=…`, or a `TZ` other than `Africa/Cairo`, with `-e`.
+- Keep the port the third command shows: `8443/tcp -> 0.0.0.0:8443` is `-p 8443:8443`.
+
+**2. Get the new version:**
+
+```sh
+docker pull ghcr.io/karimawi/klue-server:latest
+```
+
+**3. Back up.** Stop the server and copy its data out:
+
+```sh
+docker stop klue-server
+docker cp klue-server:/data ./klue-backup-$(date +%F)
+chmod 700 ./klue-backup-$(date +%F)
+```
+
+The copy holds the key and the vault key, so anyone who has it can use the server and read
+the saved passwords. Keep it private, and delete it once the new version is working.
+
+**4. Replace the container**, with what step 1 showed:
+
+```sh
+docker rm klue-server
+docker run -d --name klue-server --restart unless-stopped \
+  --log-opt max-size=10m --log-opt max-file=3 \
+  -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:latest
+```
+
+`docker rm` removes the container, not its volume: the data stays where it was.
+
+**5. Check it.** `docker logs klue-server` shows the same key as before, and the new version
+in the "Klue Server starting" line. In the app, Settings → Server shows the new version and
+Online; the lines, their history, the Telegram chats, email and webhooks are as they were.
+
+```sh
+docker logs klue-server
+```
+
+**6. Tidy up.** `docker image prune -f` removes the old image.
+
+Update Klue on your computers too. Until a computer is updated, don't change the server's
+settings from it: an app older than the server doesn't know the newer settings, and saving
+from it would leave them out. With Docker Compose, `docker compose pull` then
+`docker compose up -d` does steps 2 and 4, keeping the volumes the compose file names.
+
+### Going back
+
+If the new version misbehaves, the previous one can run again with the backup from step 3.
+Use the backup rather than the data as it is now, since the new version may have changed
+the files. Each version's image is tagged with its number; put the version you had in place
+of `0.6.0`, and your backup's folder in place of `klue-backup-2026-11-29`:
+
+```sh
+docker stop klue-server
+docker rm klue-server
+docker create --name klue-server --restart unless-stopped \
+  --log-opt max-size=10m --log-opt max-file=3 \
+  -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:0.6.0
+docker cp ./klue-backup-2026-11-29/. klue-server:/data
+docker start klue-server
+```
+
+Anything changed after the update (a line added, a setting saved) isn't in the backup, so
+it's gone after going back.
+
+### What loses the data
+
+- `docker volume rm klue-data`, `docker volume prune` and `docker system prune --volumes`
+  delete the volume, and `docker compose down -v` deletes a compose file's volumes.
+- `docker rm -v` on a server started without `-v` deletes the volume Docker made for it.
+- Starting the new container with another `-v`, or none, starts an empty server with a new
+  key; the app then says the server's certificate isn't the key's. Nothing is lost yet: stop
+  and remove that container, and start it again with the right `-v`.
+
 ## One space, on the server
 
 Once connected, the server is where the lines live. The app looks the same as before (Home,
@@ -282,16 +381,9 @@ The server keeps little, and keeps it from growing:
   does it at once.
 
 Docker keeps what the server prints, too, and by default never trims it. The `docker run`
-line above caps it at three files of 10 MB. A container started without those options can be
-started again with them; its data is in the `klue-data` volume, so nothing is lost as long as
-the same `-v` is given:
-
-```sh
-docker rm -f klue-server
-docker run -d --name klue-server --restart unless-stopped \
-  --log-opt max-size=10m --log-opt max-file=3 \
-  -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:latest
-```
+line above caps it at three files of 10 MB. A container started without those options gets
+them by being replaced the way an update replaces it ([Updating](#updating), steps 1, 3 and
+4), which keeps its data.
 
 Pulling a new image leaves the old one behind; `docker image prune -f` removes it.
 

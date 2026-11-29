@@ -67,7 +67,7 @@ docker run -d --name klue-server --restart unless-stopped \
 docker logs klue-server
 ```
 
-The log shows the server's key. In Klue, open **Settings → Server**, give it the server's address and the key, and your lines move over (nothing is deleted from your computer). Telegram, email, webhooks and the PDF report are set up from the same Settings. The server makes its own certificate and the key pins it, so no domain or reverse proxy is needed. More in [docs/server.md](docs/server.md).
+The log shows the server's key. In Klue, open **Settings → Server**, give it the server's address and the key, and your lines move over (nothing is deleted from your computer). Telegram, email, webhooks and the PDF report are set up from the same Settings. The server makes its own certificate and the key pins it, so no domain or reverse proxy is needed. More in [docs/server.md](docs/server.md), including [how to update it](docs/server.md#updating) without losing anything.
 
 ## Screenshots
 
