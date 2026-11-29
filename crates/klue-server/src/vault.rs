@@ -62,7 +62,14 @@ impl Vault {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| io::Error::other(format!("{} is damaged: {e}", path.display())))?,
             Err(_) => Saved::default(),
         };
-        Ok(Self { path, cipher, saved: Mutex::new(saved) })
+        let vault = Self { path, cipher, saved: Mutex::new(saved) };
+        // What's sealed here never shows in the log.
+        for name in vault.names() {
+            if let Some(value) = vault.get(&name) {
+                crate::logs::hide(&value);
+            }
+        }
+        Ok(vault)
     }
 
     fn seal(&self, name: &str, value: &str) -> Option<String> {
@@ -88,6 +95,9 @@ impl Vault {
 
     /// `None` removes it.
     pub fn set(&self, name: &str, value: Option<&str>) -> bool {
+        if let Some(value) = value {
+            crate::logs::hide(value);
+        }
         let sealed = match value {
             Some(value) => match self.seal(name, value) {
                 Some(s) => Some(s),

@@ -120,6 +120,34 @@ mod tests {
     }
 
     #[test]
+    fn a_line_whose_refresh_failed_has_the_caution_sign_and_says_why() {
+        let mut accounts = lines();
+        let look = look(Lang::En);
+        accounts[1].last_error = Some(klue_core::FetchError::Network("timed out".into()));
+        accounts[1].last_attempt = Some(look.now - chrono::Duration::minutes(5));
+        let sign = "m21.73 18-8-14";
+        let cards: Vec<Card> = accounts.iter().map(|a| Card::main(&a.id)).collect();
+        let pairs: Vec<(&Card, &Account)> = cards.iter().zip(accounts.iter()).collect();
+        let home = cards::home("My lines", &pairs, &look).finish();
+        // The demo's own unreachable line, and this one.
+        assert_eq!(home.matches(sign).count(), 2);
+        let line = line::image(&accounts[1], &look).finish();
+        assert_eq!(line.matches(sign).count(), 2, "beside the name and in the notice");
+        assert!(line.contains("Last refresh failed: No connection · "));
+        assert!(!line::image(&accounts[0], &look).finish().contains(sign));
+        if let Ok(dir) = std::env::var("KLUE_REPORT_OUT") {
+            for lang in [Lang::En, Lang::Ar] {
+                let look = super::tests::look(lang);
+                let tag = if lang == Lang::Ar { "ar" } else { "en" };
+                std::fs::write(format!("{dir}/home-failing-{tag}.png"), home_png("My lines", &pairs, &look).unwrap()).unwrap();
+                std::fs::write(format!("{dir}/line-failing-{tag}.png"), line_png(&accounts[1], &look).unwrap()).unwrap();
+                let refs: Vec<&Account> = accounts.iter().collect();
+                std::fs::write(format!("{dir}/report-failing-{tag}.pdf"), report_pdf(&refs, Period::Cycle, &look).unwrap()).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn pictures_and_reports_are_made_in_both_languages() {
         let accounts = lines();
         let out = std::env::var("KLUE_REPORT_OUT").ok();

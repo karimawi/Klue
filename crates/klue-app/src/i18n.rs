@@ -58,6 +58,9 @@ pub struct Strings {
     pub use_owner: &'static str,
     pub save: &'static str,
     pub quota_alerts: &'static str,
+    pub also_at: &'static str,
+    pub add_alert: &'static str,
+    pub remove_alert: &'static str,
     pub renewal_reminder: &'static str,
     pub remind_me: &'static str,
     pub before_renewal: &'static str,
@@ -301,7 +304,7 @@ pub static EN: Strings = Strings {
     nick_ph: "e.g. Home internet", verifying: "Verifying…", cancel: "Cancel",
     try_again: "Try again", err_title: "Password not accepted", rename_title: "Edit number", nickname: "Nickname",
     nick_hint: "Only changes how the number appears in Klue.", shown_as: "Shown as", use_owner: "Use owner name", save: "Save",
-    quota_alerts: "Quota alerts", renewal_reminder: "Renewal reminder", remind_me: "Remind me",
+    quota_alerts: "Quota alerts", also_at: "And again at", add_alert: "Alert at another amount too", remove_alert: "Remove this alert", renewal_reminder: "Renewal reminder", remind_me: "Remind me",
     before_renewal: "before renewal", days: "Days", hours: "Hours", renew_day: "Also notify on renewal day", preview: "Preview",
     theme: "Theme", match_hint: "Match carrier recolors the app to each carrier’s colors as you switch tabs.", language: "Language",
     check_every: "Check quotas every", check_every_hint: "Numbers can have their own, from their Edit dialog.", check_number_every: "Check this number every", follow_settings: "As in Settings", check_number_hint: "Klue checks the number in the background this often. Refresh checks it now.", time_format: "Time format", startup: "Launch at startup", tray: "Keep running in the tray",
@@ -485,7 +488,7 @@ pub static AR: Strings = Strings {
     try_again: "إعادة المحاولة", err_title: "كلمة المرور غير صحيحة",
     rename_title: "تعديل الرقم", nickname: "الاسم المختصر", nick_hint: "يغيّر طريقة ظهور الرقم في Klue فقط.",
     shown_as: "يظهر باسم", use_owner: "استخدام اسم صاحب الخط", save: "حفظ",
-    quota_alerts: "تنبيهات الرصيد", renewal_reminder: "تذكير التجديد", remind_me: "ذكّرني قبل", before_renewal: "من التجديد",
+    quota_alerts: "تنبيهات الرصيد", also_at: "ومرة أخرى عند", add_alert: "تنبيه عند كمية أخرى أيضاً", remove_alert: "حذف هذا التنبيه", renewal_reminder: "تذكير التجديد", remind_me: "ذكّرني قبل", before_renewal: "من التجديد",
     days: "أيام", hours: "ساعات", renew_day: "تنبيه يوم التجديد أيضاً", preview: "معاينة", theme: "المظهر",
     match_hint: "ألوان الشركة: يتغيّر لون التطبيق حسب الشركة عند التنقل بين التبويبات.", language: "اللغة",
     check_every: "تحديث الرصيد كل", check_every_hint: "يمكن أن يكون لكل رقم توقيته الخاص من نافذة تعديله.", check_number_every: "تحديث هذا الرقم كل", follow_settings: "كما في الإعدادات", check_number_hint: "يحدّث Klue الرقم في الخلفية بهذا التوقيت، وزر التحديث يحدّثه الآن.", time_format: "صيغة الوقت", startup: "التشغيل مع بدء النظام", tray: "العمل في الخلفية",
@@ -1210,6 +1213,17 @@ pub fn error_title(e: &FetchError, lang: Lang) -> &'static str {
         FetchError::Network(_) => if ar { "لا يوجد اتصال" } else { "No connection" },
         FetchError::AlreadyAdded { .. } => if ar { "مضاف بالفعل" } else { "Already in Klue" },
         _ => if ar { "تعذّر التحقق" } else { "Couldn’t verify" },
+    }
+}
+
+/// What the caution sign beside a line says: "No connection · tried Today, 9:41".
+pub fn caution(e: &FetchError, tried: Option<DateTime<Utc>>, c: Clock, lang: Lang) -> String {
+    let title = error_title(e, lang);
+    match (tried, is_ar(lang)) {
+        (Some(t), true) => format!("تعذّر التحديث: {title} · آخر محاولة {}", moment(t, c, lang)),
+        (Some(t), false) => format!("Couldn’t refresh: {title} · tried {}", moment(t, c, lang)),
+        (None, true) => format!("تعذّر التحديث: {title}"),
+        (None, false) => format!("Couldn’t refresh: {title}"),
     }
 }
 

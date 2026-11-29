@@ -29,14 +29,16 @@ use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitEx
 
 fn main() -> iced::Result {
     let args: Vec<String> = std::env::args().collect();
-    // --debug logs everything, minus iced/winit window dumps (icon pixels included) and
-    // cosmic-text layout timings. RUST_LOG overrides it.
+    // --debug logs everything, minus iced/winit window dumps (icon pixels included),
+    // cosmic-text layout timings and the HTTP pool's every reused connection (the server's
+    // log is fetched every two seconds). RUST_LOG overrides it.
     let debug = args.iter().any(|a| a == "--debug");
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::new(if debug { "debug,klue=trace,klue_core=trace,iced_winit=warn,winit=warn,cosmic_text=info" } else { "klue=info,klue_core=info" })
+        EnvFilter::new(if debug { "debug,klue=trace,klue_core=trace,iced_winit=warn,winit=warn,cosmic_text=info,hyper_util=info" } else { "klue=info,klue_core=info" })
     });
     tracing_subscriber::registry().with(filter).with(tracing_subscriber::fmt::layer()).with(debug.then_some(console::Capture)).init();
     if debug {
+        console::enable();
         tracing::info!("Klue {} started with --debug", about::VERSION);
     }
 

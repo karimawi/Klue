@@ -61,6 +61,17 @@ pub struct Words {
     pub last_refresh: &'static str,
     pub never: &'static str,
     pub devices: &'static str,
+    pub storage: &'static str,
+    pub storage_lines: &'static str,
+    pub storage_settings: &'static str,
+    pub storage_leftovers: &'static str,
+    pub storage_free: &'static str,
+    pub storage_note: &'static str,
+    pub clean_up: &'static str,
+    pub cleaning: &'static str,
+    pub nothing_to_clean: &'static str,
+    pub docker_log_note: &'static str,
+    pub docker_log_how: &'static str,
     pub this_computer: &'static str,
     pub try_again: &'static str,
     pub offline_help: &'static str,
@@ -118,7 +129,6 @@ pub struct Words {
     pub open: &'static str,
     pub chats: &'static str,
     pub no_chats: &'static str,
-    pub sends: &'static str,
     pub send_test: &'static str,
     pub sent: &'static str,
     pub save_token_first: &'static str,
@@ -126,15 +136,19 @@ pub struct Words {
     // Email
     pub email_intro: &'static str,
     pub send_email: &'static str,
-    pub smtp_host: &'static str,
     pub port: &'static str,
     pub security: &'static str,
     pub no_security: &'static str,
     pub from: &'static str,
-    pub to: &'static str,
     pub to_hint: &'static str,
+    pub destinations: &'static str,
+    pub destination_name: &'static str,
+    pub add_destination: &'static str,
+    pub no_destinations: &'static str,
+    pub change: &'static str,
+    pub done_picking: &'static str,
+    pub reports_own_lines: &'static str,
     pub mail_server: &'static str,
-    pub addresses: &'static str,
     pub options: &'static str,
 
     // Webhooks
@@ -152,7 +166,6 @@ pub struct Words {
 
     // Reports
     pub reports_intro: &'static str,
-    pub report_lines: &'static str,
     pub all_lines: &'static str,
     pub period: &'static str,
     pub this_cycle: &'static str,
@@ -220,6 +233,17 @@ pub static EN: Words = Words {
     last_refresh: "Last refresh",
     never: "Not yet",
     devices: "Devices",
+    storage: "Storage",
+    storage_lines: "Lines and history",
+    storage_settings: "Settings and devices",
+    storage_leftovers: "Left behind",
+    storage_free: "Free on the disk",
+    storage_note: "Pictures and reports are made when they're asked for and never kept. History thins out as it ages and goes after 62 days, devices not seen for 90 days are forgotten, and anything left behind is cleaned up every day.",
+    clean_up: "Clean up now",
+    cleaning: "Cleaning up…",
+    nothing_to_clean: "Nothing to clean up",
+    docker_log_note: "Docker keeps what the server prints as well. Started with the command from Klue 0.7 or later, that's capped at 30 MB.",
+    docker_log_how: "Cap it on a server started before",
     this_computer: "This computer",
     try_again: "Try again",
     offline_help: "If the container stopped, start it again on the server:",
@@ -275,22 +299,25 @@ pub static EN: Words = Words {
     open: "Open",
     chats: "Linked chats",
     no_chats: "No chat is linked yet.",
-    sends: "What it sends",
     send_test: "Send a test",
     sent: "Sent",
     save_token_first: "Save the bot's token first.",
 
     email_intro: "Email is for alerts and the daily report, with a table of every line and the PDF report attached.",
     send_email: "Send email",
-    smtp_host: "SMTP server",
     port: "Port",
     security: "Security",
     no_security: "None",
     from: "From",
-    to: "To",
     to_hint: "Separate addresses with commas",
+    destinations: "Who gets what",
+    destination_name: "Name, like Family",
+    add_destination: "Add a destination",
+    no_destinations: "No destination yet: add one for each person or group that should get mail.",
+    change: "Change",
+    done_picking: "Done",
+    reports_own_lines: "Each Telegram chat, email destination and webhook gets reports and alerts for its own lines only. Pick them on its page.",
     mail_server: "Mail server",
-    addresses: "Addresses",
     options: "Options",
 
     webhooks_intro: "Post alerts and the daily report to Discord, Slack, Google Chat, Microsoft Teams, ntfy or any URL.",
@@ -306,7 +333,6 @@ pub static EN: Words = Words {
     delete: "Delete",
 
     reports_intro: "The PDF report starts with every included line on one page, then gives each line a page of its own: bundles, balance, renewal and its usage graphs.",
-    report_lines: "Lines in the report",
     all_lines: "All lines, and new ones as they're added",
     period: "Period",
     this_cycle: "This billing cycle",
@@ -374,6 +400,17 @@ pub static AR: Words = Words {
     last_refresh: "آخر تحديث",
     never: "ليس بعد",
     devices: "الأجهزة",
+    storage: "التخزين",
+    storage_lines: "الخطوط وسجلها",
+    storage_settings: "الإعدادات والأجهزة",
+    storage_leftovers: "ملفات متبقية",
+    storage_free: "المساحة المتاحة على القرص",
+    storage_note: "الصور والتقارير تُصنع عند طلبها ولا تُحفظ أبداً. يُختصر السجل كلما قدم ويُحذف بعد 62 يوماً، وتُنسى الأجهزة التي لم تظهر منذ 90 يوماً، وتُنظَّف الملفات المتبقية كل يوم.",
+    clean_up: "تنظيف الآن",
+    cleaning: "جارٍ التنظيف…",
+    nothing_to_clean: "لا يوجد ما يُنظَّف",
+    docker_log_note: "يحتفظ Docker أيضاً بما يطبعه الخادم. إذا شُغّل بالأمر الموجود في Klue 0.7 أو أحدث فلن يتجاوز 30 ميجابايت.",
+    docker_log_how: "تحديد حجمه على خادم شُغّل قبل ذلك",
     this_computer: "هذا الجهاز",
     try_again: "حاول مرة أخرى",
     offline_help: "إن توقفت الحاوية، شغّلها مرة أخرى على الخادم:",
@@ -429,22 +466,25 @@ pub static AR: Words = Words {
     open: "افتح",
     chats: "المحادثات المرتبطة",
     no_chats: "لا توجد محادثة مرتبطة بعد.",
-    sends: "ما يرسله",
     send_test: "أرسل تجربة",
     sent: "تم الإرسال",
     save_token_first: "احفظ رمز البوت أولًا.",
 
     email_intro: "البريد للتنبيهات والتقرير اليومي، مع جدول بكل الخطوط وتقرير PDF مرفق.",
     send_email: "أرسل بريدًا",
-    smtp_host: "خادم SMTP",
     port: "المنفذ",
     security: "الأمان",
     no_security: "بدون",
     from: "من",
-    to: "إلى",
     to_hint: "افصل بين العناوين بفواصل",
+    destinations: "من يصله ماذا",
+    destination_name: "الاسم، مثل العائلة",
+    add_destination: "أضف وجهة",
+    no_destinations: "لا توجد وجهة بعد: أضف واحدة لكل شخص أو مجموعة يجب أن يصلها البريد.",
+    change: "تغيير",
+    done_picking: "تم",
+    reports_own_lines: "كل محادثة تيليجرام ووجهة بريد و Webhook تصلها التقارير والتنبيهات لخطوطها فقط. اخترها من صفحتها.",
     mail_server: "خادم البريد",
-    addresses: "العناوين",
     options: "الخيارات",
 
     webhooks_intro: "انشر التنبيهات والتقرير اليومي على Discord أو Slack أو Google Chat أو Microsoft Teams أو ntfy أو أي رابط.",
@@ -460,7 +500,6 @@ pub static AR: Words = Words {
     delete: "حذف",
 
     reports_intro: "يبدأ تقرير PDF بكل الخطوط المختارة في صفحة واحدة، ثم يخصص لكل خط صفحة: الباقات والرصيد والتجديد ورسوم الاستهلاك.",
-    report_lines: "الخطوط في التقرير",
     all_lines: "كل الخطوط، والجديدة عند إضافتها",
     period: "الفترة",
     this_cycle: "دورة الفوترة الحالية",
@@ -569,6 +608,32 @@ pub fn lines_failing(n: usize, lang: Lang) -> String {
     }
 }
 
+/// 0 B, 840 KB, 3.2 MB, 18 GB.
+pub fn size(bytes: u64, lang: Lang) -> String {
+    let units: [(&str, &str); 5] = [("B", "بايت"), ("KB", "كيلوبايت"), ("MB", "ميجابايت"), ("GB", "جيجابايت"), ("TB", "تيرابايت")];
+    let mut n = bytes as f64;
+    let mut i = 0;
+    while n >= 1024.0 && i < units.len() - 1 {
+        n /= 1024.0;
+        i += 1;
+    }
+    let number = if i == 0 || n >= 10.0 { format!("{n:.0}") } else { format!("{n:.1}") };
+    let unit = if ar(lang) { units[i].1 } else { units[i].0 };
+    format!("{number} {unit}")
+}
+
+pub fn free_of(free: u64, total: Option<u64>, lang: Lang) -> String {
+    match (total, ar(lang)) {
+        (Some(t), true) => format!("{} من {}", size(free, lang), size(t, lang)),
+        (Some(t), false) => format!("{} of {}", size(free, lang), size(t, lang)),
+        (None, _) => size(free, lang),
+    }
+}
+
+pub fn cleaned(freed: u64, lang: Lang) -> String {
+    if ar(lang) { format!("تم تحرير {}", size(freed, lang)) } else { format!("Freed {}", size(freed, lang)) }
+}
+
 pub fn disk_low(free: u64, lang: Lang) -> String {
     let mb = free / (1024 * 1024);
     if ar(lang) { format!("القرص يكاد يمتلئ: متبقٍ {mb} ميجابايت") } else { format!("The disk is nearly full: {mb} MB left") }
@@ -649,8 +714,20 @@ pub fn time_zone(tz: &str, lang: Lang) -> String {
     if ar(lang) { format!("بتوقيت الخادم ({tz})") } else { format!("In the server's time zone ({tz})") }
 }
 
+/// "All lines", "2 of 5 lines".
+pub fn lines_summary(all: bool, picked: usize, total: usize, lang: Lang) -> String {
+    match (ar(lang), all) {
+        (true, true) => "كل الخطوط".into(),
+        (false, true) => "All lines".into(),
+        (true, false) if picked == 0 => "لا خطوط".into(),
+        (false, false) if picked == 0 => "No lines".into(),
+        (true, false) => format!("{picked} من {total} خطوط"),
+        (false, false) => format!("{picked} of {total} lines"),
+    }
+}
+
 pub fn email_daily(at: &str, lang: Lang) -> String {
-    if ar(lang) { format!("يُرسل التقرير اليومي الساعة {at}، ويُضبط من التقارير.") } else { format!("The daily report goes at {at}, set in Reports.") }
+    if ar(lang) { format!("كل وجهة تصلها التنبيهات والتقرير اليومي (الساعة {at}) لخطوطها فقط.") } else { format!("Each destination gets alerts and the daily report ({at}) for its own lines only.") }
 }
 
 pub fn seen(ago: &str, lang: Lang) -> String {

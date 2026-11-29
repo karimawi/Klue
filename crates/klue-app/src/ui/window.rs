@@ -323,9 +323,7 @@ fn tabs<'a>(ctx: &Ctx<'a>) -> El<'a> {
             .spacing(0)
             .align_x(ctx.start());
             let mut parts: Vec<El<'a>> = vec![ctx.icon(icon, 16.0, fg), text_col.into()];
-            if account.last_error.is_some() {
-                parts.push(container(Space::new()).width(8).height(8).style(move |_| theme::fill(p.danger, 4.0)).into());
-            }
+            parts.extend(ctx.caution(account, 14.0));
             let accent = container(Space::new()).width(Length::Fill).height(3).style(move |_| theme::fill(if on { p.ac } else { Color::TRANSPARENT }, 2.0));
             let label = container(ctx.row(parts).spacing(10)).padding([0, 18]).height(45).align_y(Alignment::Center);
             let tab = column![container(accent).padding([0, 14]), label];

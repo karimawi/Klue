@@ -105,6 +105,9 @@ pub(crate) fn report(accounts: &[&Account], period: Period, look: &Look) -> Opti
     for account in accounts {
         pages.new_page();
         pages.place(12.0, |svg, y| scaled(svg, y, |piece, x, y, w| line::header(piece, x, y, w, account, lang)));
+        if account.last_error.is_some() {
+            pages.place(12.0, |svg, y| scaled(svg, y, |piece, x, y, w| line::notice(piece, x, y, w, account, look)));
+        }
         pages.place(12.0, |svg, y| figures_strip(svg, y, account, look));
         if let Some(main) = shown(account, None).bundle {
             let u = chart::usage(account, main, period, look.now);
@@ -181,7 +184,12 @@ fn table_row(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
     let h = 44.0;
     svg.tile(MARGIN, y + 10.0, 24.0, account.carrier);
     let name = font(10.5, 700, INK);
-    svg.text(MARGIN + 32.0, y + 21.0, &svg.fit(&account.display_name(), name, COL_LEFT - MARGIN - 44.0), name, Align::Start);
+    let failing = account.last_error.is_some();
+    let shown_name = svg.fit(&account.display_name(), name, COL_LEFT - MARGIN - 44.0 - if failing { 16.0 } else { 0.0 });
+    svg.text(MARGIN + 32.0, y + 21.0, &shown_name, name, Align::Start);
+    if failing {
+        svg.caution(MARGIN + 32.0 + svg.width(&shown_name, name) + 5.0, y + 11.5, 11.0);
+    }
     svg.text(MARGIN + 32.0, y + 34.0, &account.pretty_number(), font(8.5, 400, MUTED), Align::Start);
     let s = shown(account, None);
     match s.bundle {

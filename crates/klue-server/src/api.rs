@@ -3,7 +3,7 @@
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, Request, State as Axum},
     http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
@@ -50,23 +50,38 @@ pub fn router(state: Arc<State>) -> Router {
         .route("/v1/proxy/test", post(test_proxy))
         .route("/v1/captcha/{id}", post(captcha))
         .route("/v1/report", get(report))
+        .route("/v1/logs", get(logs))
+        .route("/v1/storage/clean", post(clean_storage))
         .merge(crate::channels::routes())
         .layer(middleware::from_fn_with_state(state.clone(), key));
     Router::new().route("/v1/ping", get(|| async { "ok" })).merge(keyed).layer(CompressionLayer::new()).with_state(state)
 }
 
+/// The device a request came from, for the log.
+#[derive(Clone)]
+struct Who(String);
+
+impl std::fmt::Display for Who {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// Lets in requests with the key, and notes which device sent them.
-async fn key(Axum(state): Shared, request: Request, next: Next) -> Response {
+async fn key(Axum(state): Shared, mut request: Request, next: Next) -> Response {
     let headers = request.headers();
     let given = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or_default();
     let secret = state.secret.read().map(|s| s.clone()).unwrap_or_default();
     if secret.is_empty() || !same(given.as_bytes(), secret.as_bytes()) {
         return (StatusCode::UNAUTHORIZED, Json(Failure::BadRequest { detail: "wrong key".into() })).into_response();
     }
+    let mut who = Who("A device".into());
     if let Some(id) = text(headers, DEVICE_ID) {
         let name = text(headers, DEVICE_NAME).map(|n| percent_decoded(&n)).unwrap_or_else(|| "Klue".into());
         state.devices.seen(&id, &name, text(headers, APP_VERSION).as_deref());
+        who = Who(name);
     }
+    request.extensions_mut().insert(who);
     next.run(request).await
 }
 
@@ -134,6 +149,7 @@ async fn health(Axum(state): Shared) -> Json<Health> {
         disk_free,
         problems,
         time_zone: std::env::var("TZ").ok().filter(|tz| !tz.is_empty()),
+        storage: Some(crate::storage::usage(&state)),
     })
 }
 
@@ -170,14 +186,20 @@ async fn events(Axum(state): Shared, headers: HeaderMap) -> SseBody<impl Stream<
     SseBody::new(body).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
 }
 
-async fn ops(Axum(state): Shared, Json(ops): Json<Vec<Op>>) -> StatusCode {
+async fn ops(Axum(state): Shared, Extension(who): Extension<Who>, Json(ops): Json<Vec<Op>>) -> StatusCode {
+    let kinds: Vec<String> = ops.iter().filter_map(|op| serde_json::to_value(op).ok()?.get("op")?.as_str().map(String::from)).collect();
+    tracing::debug!("changes from {who}: {}", kinds.join(", "));
     for op in ops {
         state.engine.apply(op);
     }
     StatusCode::NO_CONTENT
 }
 
-async fn refresh(Axum(state): Shared, Json(r): Json<RefreshRequest>) -> StatusCode {
+async fn refresh(Axum(state): Shared, Extension(who): Extension<Who>, Json(r): Json<RefreshRequest>) -> StatusCode {
+    match &r.ids {
+        None => tracing::info!("{who} asked to refresh every line"),
+        Some(ids) => tracing::info!("{who} asked to refresh {} line(s)", ids.len()),
+    }
     tokio::spawn(async move {
         match r.ids {
             None => state.engine.refresh_all().await,
@@ -202,9 +224,12 @@ async fn others(Axum(state): Shared, Json(r): Json<OthersRequest>) -> Json<Vec<(
     Json(state.engine.other_lines(r.carrier, r.line, &r.number, &r.own, &r.password).await)
 }
 
-async fn add_line(Axum(state): Shared, Json(r): Json<AddRequest>) -> Response {
+async fn add_line(Axum(state): Shared, Extension(who): Extension<Who>, Json(r): Json<AddRequest>) -> Response {
     match state.engine.add_account(r.carrier, r.line, &r.number, &r.password, r.nickname, r.usage) {
-        Ok(id) => Json(Added { id }).into_response(),
+        Ok(id) => {
+            tracing::info!("{who} added a line, {id}");
+            Json(Added { id }).into_response()
+        }
         Err(e) => fetch_failure(e),
     }
 }
@@ -213,7 +238,8 @@ async fn copy_out(Axum(state): Shared) -> Json<Copy> {
     Json(state.engine.copy_out())
 }
 
-async fn copy_in(Axum(state): Shared, Json(copy): Json<Copy>) -> Response {
+async fn copy_in(Axum(state): Shared, Extension(who): Extension<Who>, Json(copy): Json<Copy>) -> Response {
+    tracing::info!("{who} brought {} line(s) over", copy.accounts.len());
     Json(state.engine.take_copy(copy)).into_response()
 }
 
@@ -230,7 +256,8 @@ async fn readings(Axum(state): Shared, Json(readings): Json<Vec<Reading>>) -> St
 }
 
 /// Deletes the lines, passwords and the channels' settings and secrets. The name stays.
-async fn erase(Axum(state): Shared) -> StatusCode {
+async fn erase(Axum(state): Shared, Extension(who): Extension<Who>) -> StatusCode {
+    tracing::warn!("{who} erased the lines, passwords and channels");
     state.engine.erase();
     for name in state.vault.names() {
         state.vault.set(&name, None);
@@ -245,7 +272,8 @@ async fn get_settings(Axum(state): Shared) -> Json<ServerSettings> {
     Json(state.settings())
 }
 
-async fn put_settings(Axum(state): Shared, Json(settings): Json<ServerSettings>) -> Json<ServerSettings> {
+async fn put_settings(Axum(state): Shared, Extension(who): Extension<Who>, Json(settings): Json<ServerSettings>) -> Json<ServerSettings> {
+    tracing::info!("settings saved from {who}");
     state.set_settings(settings);
     crate::channels::restart(&state);
     Json(state.settings())
@@ -257,7 +285,7 @@ fn known_secret(name: &str) -> bool {
         || name.strip_prefix("webhook.").is_some_and(|rest| rest.ends_with(".url") || rest.ends_with(".signing"))
 }
 
-async fn put_secret(Axum(state): Shared, Json(update): Json<SecretUpdate>) -> Response {
+async fn put_secret(Axum(state): Shared, Extension(who): Extension<Who>, Json(update): Json<SecretUpdate>) -> Response {
     if !known_secret(&update.name) {
         return failure(StatusCode::BAD_REQUEST, Failure::BadRequest { detail: format!("unknown secret {}", update.name) });
     }
@@ -286,6 +314,8 @@ async fn put_secret(Axum(state): Shared, Json(update): Json<SecretUpdate>) -> Re
     if !state.vault.set(&update.name, value) {
         return failure(StatusCode::INTERNAL_SERVER_ERROR, Failure::Internal { detail: "couldn't save the vault".into() });
     }
+    // The name only: the value never goes in the log.
+    tracing::info!("{} {} from {who}", update.name, if value.is_some() { "saved" } else { "removed" });
     if update.name == secret::PROXY_PASSWORD {
         state.apply_proxy();
     }
@@ -319,11 +349,27 @@ struct ReportQuery {
     period: Option<ReportPeriod>,
 }
 
-async fn report(Axum(state): Shared, Query(q): Query<ReportQuery>) -> Response {
-    match crate::channels::report_pdf(&state, q.lang, q.period).await {
+async fn report(Axum(state): Shared, Extension(who): Extension<Who>, Query(q): Query<ReportQuery>) -> Response {
+    tracing::info!("{who} asked for the report");
+    match crate::channels::report_pdf(&state, crate::channels::all_lines(&state), q.lang, q.period).await {
         Some(pdf) => ([(header::CONTENT_TYPE, "application/pdf"), (header::CONTENT_DISPOSITION, "attachment; filename=\"klue-report.pdf\"")], pdf).into_response(),
         None => failure(StatusCode::INTERNAL_SERVER_ERROR, Failure::Internal { detail: "couldn't make the report".into() }),
     }
+}
+
+#[derive(Deserialize)]
+struct After {
+    after: Option<u64>,
+}
+
+/// The server's log, for a debug console: the lines after `after`, secrets hidden.
+async fn logs(Query(q): Query<After>) -> Json<klue_engine::remote::LogPage> {
+    Json(crate::logs::since(q.after.unwrap_or(0)))
+}
+
+async fn clean_storage(Axum(state): Shared, Extension(who): Extension<Who>) -> Json<klue_engine::remote::Cleaned> {
+    tracing::info!("{who} asked to clean up");
+    Json(crate::storage::clean(&state))
 }
 
 #[cfg(test)]

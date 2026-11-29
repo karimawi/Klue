@@ -42,7 +42,7 @@ pub struct State {
 
 impl State {
     pub fn new(engine: Arc<Engine>, vault: Arc<Vault>, secret: String, data_dir: PathBuf) -> Arc<Self> {
-        let settings: ServerSettings = std::fs::read(data_dir.join(SETTINGS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let settings = load_settings(&data_dir.join(SETTINGS_FILE));
         let mut tracker = Tracker::new();
         tracker.observe(&engine.snapshot().data);
         let state = Arc::new(Self {
@@ -73,11 +73,23 @@ impl State {
     /// Saves new settings (their `secrets` list is ignored: secrets are set on their own).
     pub fn set_settings(&self, mut new: ServerSettings) {
         new.secrets.clear();
-        // Chats are linked from Telegram, not from the app; a list sent back can only drop some.
+        // Chats are linked from Telegram, not from the app: a list sent back can drop some and
+        // change what they get, but not add any or rename them.
         if let Ok(current) = self.settings.read() {
-            new.telegram.chats.retain(|c| current.telegram.chats.contains(c));
+            new.telegram.chats.retain(|c| current.telegram.chats.iter().any(|x| x.id == c.id));
+            for chat in &mut new.telegram.chats {
+                if let Some(theirs) = current.telegram.chats.iter().find(|x| x.id == chat.id) {
+                    chat.name = theirs.name.clone();
+                }
+            }
             new.telegram.bot = current.telegram.bot.clone().or(new.telegram.bot);
         }
+        // Lines removed since they were picked go from the lists.
+        let ids: Vec<String> = self.engine.snapshot().data.accounts.iter().map(|a| a.id.clone()).collect();
+        let known = |id: &str| ids.iter().any(|i| i == id);
+        new.telegram.chats.iter_mut().for_each(|c| c.lines.retain(known));
+        new.email.destinations.iter_mut().for_each(|d| d.lines.retain(known));
+        new.webhooks.iter_mut().for_each(|h| h.lines.retain(known));
         if let Ok(mut s) = self.settings.write() {
             *s = new;
         }
@@ -110,7 +122,14 @@ impl State {
             url: proxy_url(&p.url, &p.username, self.vault.get(secret::PROXY_PASSWORD).as_deref()),
             carriers: if p.carriers.is_empty() { Carrier::ALL.to_vec() } else { p.carriers },
         });
-        tracing::info!("carrier proxy: {}", if config.is_some() { "on" } else { "off" });
+        // Said when it changes, not each time settings are saved.
+        static WAS_ON: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+        let on = config.is_some();
+        if let Ok(mut was) = WAS_ON.lock()
+            && was.replace(on) != Some(on)
+        {
+            tracing::info!("carrier proxy: {}", if on { "on" } else { "off" });
+        }
         klue_core::set_proxy(config);
     }
 
@@ -128,12 +147,58 @@ impl State {
     pub fn channel_result(&self, channel: &str, result: Result<(), String>) {
         if let Ok(mut errors) = self.channel_errors.lock() {
             match result {
-                Ok(()) => errors.remove(channel),
+                Ok(()) => {
+                    tracing::debug!("{channel}: sent");
+                    errors.remove(channel)
+                }
                 Err(e) => {
                     tracing::warn!("{channel}: {e}");
                     errors.insert(channel.to_string(), e)
                 }
             };
+        }
+    }
+}
+
+/// The settings file, in today's shape whatever version wrote it.
+fn load_settings(path: &std::path::Path) -> ServerSettings {
+    let Some(mut value) = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { return ServerSettings::default() };
+    upgrade(&mut value);
+    serde_json::from_value(value).unwrap_or_default()
+}
+
+/// 0.6 kept which lines reports cover, and what Telegram and email get, once for all; each chat,
+/// email destination and webhook has its own now. They start from what was set.
+fn upgrade(v: &mut serde_json::Value) {
+    use serde_json::{Value, json};
+    let Some(root) = v.as_object_mut() else { return };
+    let report_lines = root.get_mut("report").and_then(Value::as_object_mut).and_then(|r| r.remove("lines")).filter(Value::is_array);
+    if let Some(telegram) = root.get_mut("telegram").and_then(Value::as_object_mut) {
+        let alerts = telegram.remove("alerts");
+        let daily = telegram.remove("daily_report");
+        for chat in telegram.get_mut("chats").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            for (key, old) in [("alerts", &alerts), ("daily_report", &daily), ("lines", &report_lines)] {
+                if let Some(old) = old.clone().filter(|_| !chat.contains_key(key)) {
+                    chat.insert(key.into(), old);
+                }
+            }
+        }
+    }
+    if let Some(email) = root.get_mut("email").and_then(Value::as_object_mut)
+        && !email.contains_key("destinations")
+    {
+        let to = email.remove("to").filter(|t| t.as_array().is_some_and(|a| !a.is_empty()));
+        let alerts = email.remove("alerts").unwrap_or_else(|| json!({}));
+        let daily = email.remove("daily_report").unwrap_or(Value::Bool(true));
+        let destinations = match to {
+            Some(to) => json!([{ "id": "1", "to": to, "alerts": alerts, "daily_report": daily, "lines": report_lines.clone().unwrap_or(Value::Null) }]),
+            None => json!([]),
+        };
+        email.insert("destinations".into(), destinations);
+    }
+    if let Some(lines) = &report_lines {
+        for hook in root.get_mut("webhooks").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+            hook.entry("lines").or_insert_with(|| lines.clone());
         }
     }
 }
@@ -180,8 +245,14 @@ pub async fn follow(state: Arc<State>) {
 /// time.
 pub async fn schedule(state: Arc<State>) {
     let mut tick = tokio::time::interval(klue_engine::TICK);
+    // Files left behind go at start-up, then once a day.
+    let mut cleaned: Option<std::time::Instant> = None;
     loop {
         tick.tick().await;
+        if cleaned.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(24 * 3600)) {
+            crate::storage::clean(&state);
+            cleaned = Some(std::time::Instant::now());
+        }
         state.engine.refresh_due().await;
         for (account, event) in state.engine.take_due_alerts(Utc::now()) {
             state.alert(&account, event).await;
@@ -229,5 +300,36 @@ mod tests {
         assert_eq!(proxy_url("socks5://10.0.0.2:1080", "", None), "socks5://10.0.0.2:1080");
         assert_eq!(proxy_url("http://proxy.example:3128", "me", Some("p@ss:word")), "http://me:p%40ss%3Aword@proxy.example:3128");
         assert_eq!(proxy_url("proxy.example:3128", "me", None), "http://me@proxy.example:3128");
+    }
+
+    #[test]
+    fn settings_from_0_6_give_each_destination_what_was_set_for_all() {
+        let old = serde_json::json!({
+            "name": "Home VPS",
+            "telegram": { "bot": "MyLinesBot", "chats": [{ "id": 42, "name": "Family" }], "alerts": { "quota": true, "renewal": false }, "daily_report": true },
+            "email": { "enabled": true, "host": "smtp.example.com", "port": 465, "to": ["me@example.com"], "alerts": { "quota": false, "renewal": true }, "daily_report": false },
+            "webhooks": [{ "id": "h1", "name": "Discord", "kind": "discord" }],
+            "report": { "lines": ["a", "b"], "period": "week", "daily_at": "20:00" }
+        });
+        let dir = std::env::temp_dir().join(format!("klue-settings-upgrade-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(SETTINGS_FILE), serde_json::to_vec(&old).unwrap()).unwrap();
+        let s = load_settings(&dir.join(SETTINGS_FILE));
+        let chat = &s.telegram.chats[0];
+        assert_eq!((chat.alerts.quota, chat.alerts.renewal, chat.daily_report), (true, false, true));
+        assert!(chat.lines.covers("a") && !chat.lines.covers("c"));
+        let mail = &s.email.destinations[0];
+        assert_eq!(mail.to, vec!["me@example.com".to_string()]);
+        assert_eq!((mail.alerts.quota, mail.alerts.renewal, mail.daily_report), (false, true, false));
+        assert!(mail.lines.covers("b") && !mail.lines.covers("c"));
+        assert!(s.webhooks[0].lines.covers("a") && !s.webhooks[0].lines.covers("z"));
+        assert_eq!((s.report.period, s.report.daily_at.as_str()), (klue_engine::remote::ReportPeriod::Week, "20:00"));
+
+        // Settings that never had a report filter cover every line.
+        let fresh = serde_json::json!({ "telegram": { "chats": [{ "id": 7, "name": "Me" }] }, "email": { "to": [] } });
+        std::fs::write(dir.join(SETTINGS_FILE), serde_json::to_vec(&fresh).unwrap()).unwrap();
+        let s = load_settings(&dir.join(SETTINGS_FILE));
+        assert!(s.telegram.chats[0].lines.all() && s.email.destinations.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

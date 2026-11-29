@@ -10,7 +10,7 @@ use klue_core::{
     Bundle, BundleState, Unit, Usage, format,
     history::{self, Analysis},
     model::PaymentKind,
-    store::{Account, BundleAlert, Lang, LeadUnit, ThresholdMode},
+    store::{Account, BundleAlert, Lang, LeadUnit, Threshold, ThresholdMode},
 };
 
 use super::{
@@ -80,7 +80,9 @@ fn header<'a>(ctx: &Ctx<'a>, account: &'a Account, refreshing: bool) -> El<'a> {
             ctx.num(account.pretty_number(), 13.5, Weight::Normal, p.mu).into(),
         ])
         .spacing(6);
-    let who = column![ctx.kicker(&kicker), ctx.bold(account.display_name(), 40.0).line_height(1.15), reg].spacing(4).align_x(ctx.start());
+    let mut name = vec![ctx.bold(account.display_name(), 40.0).line_height(1.15).into()];
+    name.extend(ctx.caution(account, 24.0));
+    let who = column![ctx.kicker(&kicker), ctx.row(name).spacing(10).align_y(Alignment::Center), reg].spacing(4).align_x(ctx.start());
     let id = account.id.clone();
     let tools = ctx
         .row(vec![
@@ -154,10 +156,15 @@ fn bundle_nav<'a>(ctx: &Ctx<'a>, account: &'a Account, shown: &'a Bundle, is_mai
     .into()
 }
 
-fn threshold_text(alert: &BundleAlert, unit: Unit, lang: Lang) -> String {
-    match alert.mode {
-        ThresholdMode::Percent => format!("{}%", format::amount_short(alert.value, Unit::Gb)),
-        ThresholdMode::Amount => format!("{} {}", format::amount_short(alert.value, unit), i18n::unit_name(unit, lang)),
+/// "5 GB" or "20%"; several are listed the one reached first first, "5 GB · 2 GB".
+fn threshold_text(alert: &BundleAlert, bundle: &Bundle, lang: Lang) -> String {
+    alert.highest_first(bundle).iter().map(|t| one_threshold(t, bundle.unit, lang)).collect::<Vec<_>>().join(" · ")
+}
+
+fn one_threshold(t: &Threshold, unit: Unit, lang: Lang) -> String {
+    match t.mode {
+        ThresholdMode::Percent => format!("{}%", format::amount_short(t.value, Unit::Gb)),
+        ThresholdMode::Amount => format!("{} {}", format::amount_short(t.value, unit), i18n::unit_name(unit, lang)),
     }
 }
 
@@ -226,7 +233,7 @@ fn overview<'a>(ctx: &Ctx<'a>, account: &'a Account, usage: &'a Usage) -> El<'a>
         let frozen = matches!(m.state, BundleState::Frozen | BundleState::Inactive);
         let total = format::amount_short(m.total, m.unit);
         let used = format::amount(m.used(), m.unit);
-        let mark = threshold_text(&alert, m.unit, ctx.lang);
+        let mark = threshold_text(&alert, m, ctx.lang);
 
         let figure = if frozen { p.mu } else if low { p.danger } else { p.tx };
         let big = ctx.num(format::amount(m.remaining, m.unit), 88.0, Weight::ExtraBold, figure).line_height(0.9);
@@ -240,16 +247,19 @@ fn overview<'a>(ctx: &Ctx<'a>, account: &'a Account, usage: &'a Usage) -> El<'a>
         let right = column![ctx.num(format!("{pct:.1}%"), 34.0, Weight::ExtraBold, p.tx), ctx.muted(s.remaining, 12.0)].align_x(ctx.end()).spacing(4);
         quota = quota.push(gap(18.0)).push(ctx.row(vec![left.into(), super::fill_x(), right.into()]).align_y(Alignment::End));
 
-        // Meter with the alert threshold marked.
+        // Meter with each alert threshold marked.
         let meter = ctx.meter(m.remaining_pct() / 100.0, 16.0, if frozen { p.dv } else if low { p.danger } else { p.ac });
         let meter: El<'a> = if alert.enabled && m.total > 0.0 {
-            let at = (alert.threshold(m) / m.total).clamp(0.0, 1.0);
-            let before = ((at * 1000.0).round() as u16).max(1);
-            let mut parts: Vec<El<'a>> = vec![
-                Space::new().width(Length::FillPortion(before)).into(),
-                container(Space::new()).width(3).height(28).style(move |_| theme::fill(p.tx, 2.0)).into(),
-                Space::new().width(Length::FillPortion((1000 - before).max(1))).into(),
-            ];
+            let mut parts: Vec<El<'a>> = Vec::new();
+            let mut done = 0u16;
+            for t in alert.highest_first(m).iter().rev() {
+                let at = ((t.in_units(m) / m.total).clamp(0.0, 1.0) * 1000.0).round() as u16;
+                let at = at.max(done + 1).min(1000);
+                parts.push(Space::new().width(Length::FillPortion(at - done)).into());
+                parts.push(container(Space::new()).width(3).height(28).style(move |_| theme::fill(p.tx, 2.0)).into());
+                done = at;
+            }
+            parts.push(Space::new().width(Length::FillPortion((1000 - done).max(1))).into());
             if ar {
                 parts.reverse();
             }
@@ -262,12 +272,13 @@ fn overview<'a>(ctx: &Ctx<'a>, account: &'a Account, usage: &'a Usage) -> El<'a>
         let mark_text = if !alert.enabled { String::new() } else if ar { format!("حد التنبيه {mark}") } else { format!("Alert at {mark}") };
         quota = quota.push(gap(6.0)).push(ctx.row(vec![ctx.muted(used_text, 12.0).into(), super::fill_x(), ctx.muted(mark_text, 12.0).into()]));
 
-        let alert_text = if !alert.enabled {
-            (if ar { "لا يوجد تنبيه للرصيد" } else { "No quota alert set" }).to_string()
-        } else if ar {
-            format!("نبّهني عندما يتبقى {mark}")
-        } else {
-            format!("Notify me when {mark} remain")
+        let levels: Vec<String> = alert.highest_first(m).iter().map(|t| one_threshold(t, m.unit, ctx.lang)).collect();
+        let alert_text = match levels.split_first() {
+            _ if !alert.enabled => (if ar { "لا يوجد تنبيه للرصيد" } else { "No quota alert set" }).to_string(),
+            Some((first, [])) => if ar { format!("نبّهني عندما يتبقى {first}") } else { format!("Notify me when {first} remain") },
+            Some((first, rest)) if ar => format!("نبّهني عندما يتبقى {first}، ومرة أخرى عند {}", rest.join("، ")),
+            Some((first, rest)) => format!("Notify me when {first} remain, and again at {}", rest.join(", ")),
+            None => String::new(),
         };
         quota_foot = column![
             hline(p.dvs, 1.0),
@@ -525,7 +536,7 @@ fn bundles<'a>(ctx: &Ctx<'a>, account: &'a Account, usage: &'a Usage) -> El<'a> 
         let unit = i18n::unit_name(bundle.unit, ctx.lang);
         let low = alert.is_triggered(bundle);
         let pct = (bundle.remaining_pct() * 10.0).round() / 10.0;
-        let alert_text = if alert.enabled { format!("≤ {}", threshold_text(&alert, bundle.unit, ctx.lang)) } else { s.off.to_string() };
+        let alert_text = if alert.enabled { format!("≤ {}", threshold_text(&alert, bundle, ctx.lang)) } else { s.off.to_string() };
         let frozen = matches!(bundle.state, BundleState::Frozen | BundleState::Inactive);
         let kind: El<'a> = match i18n::state_name(bundle.state, ctx.lang) {
             Some(state) => ctx

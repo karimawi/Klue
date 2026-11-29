@@ -9,7 +9,14 @@ use crate::{Bundle, BundleState, store::Account};
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AlertEvent {
     /// A bundle dropped to its alert threshold.
-    QuotaLow { account_id: String, bundle: Bundle, threshold: f64 },
+    QuotaLow {
+        account_id: String,
+        bundle: Bundle,
+        threshold: f64,
+        /// Which of the bundle's thresholds, when it isn't the first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<String>,
+    },
     /// The package renews within the reminder window.
     RenewalSoon { account_id: String, renews_at: DateTime<Utc> },
     /// The package renews today.
@@ -20,11 +27,13 @@ impl AlertEvent {
     /// Unique within the billing cycle.
     pub fn key(&self) -> String {
         match self {
-            AlertEvent::QuotaLow { bundle, .. } => format!(
-                "quota:{}:{}",
-                bundle.key,
-                bundle.expires_at.map_or_else(|| "-".to_string(), |t| t.timestamp().to_string())
-            ),
+            AlertEvent::QuotaLow { bundle, at, .. } => {
+                let base = format!("quota:{}:{}", bundle.key, bundle.expires_at.map_or_else(|| "-".to_string(), |t| t.timestamp().to_string()));
+                match at {
+                    Some(at) => format!("{base}:at:{at}"),
+                    None => base,
+                }
+            }
             AlertEvent::RenewalSoon { renews_at, .. } => format!("renew:{}", renews_at.timestamp()),
             AlertEvent::RenewalToday { renews_at, .. } => format!("renewday:{}", renews_at.timestamp()),
         }
@@ -48,12 +57,13 @@ pub fn due(account: &Account, now: DateTime<Utc>) -> Vec<AlertEvent> {
     // A bundle that isn't running yet isn't running low.
     for bundle in usage.bundles.iter().filter(|b| b.state != BundleState::Inactive) {
         let alert = account.alert_for(bundle, main_key.as_deref() == Some(bundle.key.as_str()));
-        if alert.is_triggered(bundle) {
-            events.push(AlertEvent::QuotaLow {
-                account_id: account.id.clone(),
-                bundle: bundle.clone(),
-                threshold: alert.threshold(bundle),
-            });
+        if !alert.enabled || bundle.total <= 0.0 {
+            continue;
+        }
+        // The lowest threshold reached. One that drops past several between two checks gets
+        // the one alert, and the higher ones don't follow.
+        if let Some((threshold, at)) = alert.steps(bundle).into_iter().find(|(units, _)| bundle.remaining <= *units) {
+            events.push(AlertEvent::QuotaLow { account_id: account.id.clone(), bundle: bundle.clone(), threshold, at });
         }
     }
 
@@ -167,6 +177,38 @@ mod tests {
         // A renewal that already passed while closed isn't announced late.
         let past = account(10.0, -Duration::hours(3));
         assert!(!due(&past, Utc::now()).iter().any(|e| matches!(e, AlertEvent::RenewalSoon { .. })));
+    }
+
+
+    #[test]
+    fn several_thresholds_each_alert_once_and_a_big_drop_gives_one_alert() {
+        use crate::store::{BundleAlert, Threshold, ThresholdMode};
+        let now = Utc::now();
+        // 20 GB with alerts at 20% (4 GB) and at 1 GB.
+        let mut a = account(15.0, Duration::days(10));
+        a.alerts.bundles.insert("mobile-data".into(), BundleAlert { enabled: true, value: 20.0, mode: ThresholdMode::Percent, more: vec![Threshold { value: 1.0, mode: ThresholdMode::Amount }] });
+        assert!(due(&a, now).iter().all(|e| !matches!(e, AlertEvent::QuotaLow { .. })));
+
+        let set = |a: &mut Account, left: f64| a.usage.as_mut().unwrap().bundles[0].remaining = left;
+        let fire = |a: &mut Account| -> Vec<AlertEvent> {
+            let events: Vec<AlertEvent> = due(a, now).into_iter().filter(|e| matches!(e, AlertEvent::QuotaLow { .. })).collect();
+            a.fired.extend(events.iter().map(AlertEvent::key));
+            events
+        };
+        set(&mut a, 3.5);
+        let first = fire(&mut a);
+        assert!(matches!(first.as_slice(), [AlertEvent::QuotaLow { threshold, at: None, .. }] if (*threshold - 4.0).abs() < 1e-9));
+        assert!(fire(&mut a).is_empty(), "once is enough");
+        set(&mut a, 0.8);
+        let second = fire(&mut a);
+        assert!(matches!(second.as_slice(), [AlertEvent::QuotaLow { threshold, at: Some(at), .. }] if (*threshold - 1.0).abs() < 1e-9 && at == "1"));
+
+        // A line that drops past both at once hears about the lower one only.
+        let mut b = account(15.0, Duration::days(10));
+        b.alerts.bundles.insert("mobile-data".into(), BundleAlert { enabled: true, value: 20.0, mode: ThresholdMode::Percent, more: vec![Threshold { value: 1.0, mode: ThresholdMode::Amount }] });
+        set(&mut b, 0.5);
+        assert_eq!(fire(&mut b).len(), 1);
+        assert!(fire(&mut b).is_empty());
     }
 
 }

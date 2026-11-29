@@ -694,12 +694,13 @@ impl Engine {
                 Some(password) => carriers::fetch_account(&account, &password, &self.context(interactive)).await,
             }
         };
-        if let Err(e) = &result {
-            tracing::warn!("refreshing {} failed: {e}", account.id);
+        match &result {
+            Ok(_) => tracing::debug!("refreshed {}", account.id),
+            Err(e) => tracing::warn!("refreshing {} failed: {e}", account.id),
         }
         let read = result.is_ok();
         self.update(|d| {
-            let defaults = d.settings.alerts;
+            let defaults = d.settings.alerts.clone();
             if let Some(a) = d.account_mut(id) {
                 match result {
                     Ok(usage) => a.apply_usage(usage, &defaults),
@@ -735,7 +736,9 @@ impl Engine {
                 .map(|a| a.id.clone())
                 .collect()
         };
-        tracing::debug!(count = due.len(), "background refresh");
+        if !due.is_empty() {
+            tracing::debug!(count = due.len(), "background refresh");
+        }
         for id in due {
             self.refresh(&id, false).await;
         }

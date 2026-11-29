@@ -22,6 +22,7 @@ use klue_engine::{
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, mpsc, watch};
+use tracing::Instrument;
 
 use super::{
     Link, QUEUE_FILE,
@@ -125,6 +126,10 @@ impl Server {
     pub fn start(self: &Arc<Self>, engine: Arc<Engine>) {
         let server = self.clone();
         RUNTIME.spawn(async move { run(server, engine).await });
+        if crate::console::enabled() {
+            let server = self.clone();
+            RUNTIME.spawn(async move { follow_log(server).await }.instrument(tracing::info_span!(crate::console::QUIET)));
+        }
     }
 
     pub fn stop(&self) {
@@ -398,6 +403,43 @@ async fn run(server: Arc<Server>, engine: Arc<Engine>) {
         wait = (wait * 2).min(Duration::from_secs(60));
     }
     tracing::info!("stopped following Klue Server");
+}
+
+/// Puts the server's own log in the debug console, every two seconds while connected.
+async fn follow_log(server: Arc<Server>) {
+    let mut stop = server.stop.subscribe();
+    let mut every = tokio::time::interval(Duration::from_secs(2));
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut after = 0;
+    loop {
+        tokio::select! {
+            _ = every.tick() => {}
+            _ = stop.changed() => break,
+        }
+        if !server.online() {
+            continue;
+        }
+        match server.client.logs(after).await {
+            Ok(Some(page)) => {
+                after = page.next;
+                let lines = page
+                    .lines
+                    .into_iter()
+                    .map(|l| crate::console::Line {
+                        at: l.at.with_timezone(&chrono::Local),
+                        level: l.level.parse().unwrap_or(tracing::Level::INFO),
+                        target: l.target,
+                        text: l.text,
+                        server: true,
+                    })
+                    .collect();
+                crate::console::push_server(lines);
+            }
+            // A server from before 0.7 keeps its log to itself.
+            Ok(None) => break,
+            Err(_) => {}
+        }
+    }
 }
 
 /// One connection, for as long as it lasts. Ends with why it ended.

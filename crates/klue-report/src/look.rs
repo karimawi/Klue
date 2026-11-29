@@ -18,6 +18,8 @@ pub(crate) const YELLOW: &str = "#FFBE32";
 /// Readable on paper where yellow isn't.
 pub(crate) const YELLOW_INK: &str = "#8A5B00";
 pub(crate) const DANGER: &str = "#C8321E";
+/// Behind what went wrong.
+pub(crate) const DANGER_TINT: &str = "#FBEAE7";
 pub(crate) const GREY_BAR: &str = "#C9C6C1";
 
 /// A carrier's tile: its logo on its colour.
@@ -66,6 +68,9 @@ fn data_uri(svg: &[u8]) -> String {
 
 /// A line's icon (Lucide, ISC) drawn on a 24-unit grid: a phone, a router for home
 /// internet, a handset for a landline.
+/// The caution sign beside a line whose last refresh failed, as in the app.
+pub(crate) const WARNING: &str = r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>"#;
+
 pub(crate) fn line_icon(line: LineType) -> &'static str {
     match line {
         LineType::Mobile => r#"<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>"#,

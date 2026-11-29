@@ -9,7 +9,7 @@ use klue_core::{
 use crate::{
     Look,
     cards::{self, shown},
-    look::{CARD, DANGER, HAIRLINE, INK, MUTED, PAPER, SURFACE, YELLOW, YELLOW_INK, GREY_BAR},
+    look::{CARD, DANGER, DANGER_TINT, GREY_BAR, HAIRLINE, INK, MUTED, PAPER, SURFACE, YELLOW, YELLOW_INK},
     svg::{Align, Svg, area, font},
     words,
 };
@@ -19,8 +19,12 @@ pub(crate) fn header(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, l
     svg.tile(x, y, 52.0, account.carrier);
     let tx = x + 52.0 + 14.0;
     let name = font(23.0, 800, INK);
-    let title = svg.fit(&account.display_name(), name, w - (tx - x) - 120.0);
+    let failing = account.last_error.is_some();
+    let title = svg.fit(&account.display_name(), name, w - (tx - x) - 120.0 - if failing { 30.0 } else { 0.0 });
     svg.text(tx, y + 24.0, &title, name, Align::Start);
+    if failing {
+        svg.caution(tx + svg.width(&title, name) + 9.0, y + 5.0, 21.0);
+    }
     svg.line_icon(tx, y + 32.0, 14.0, account.line, MUTED);
     let mut sub = vec![words::ltr(&account.pretty_number()), words::carrier_name(account.carrier, lang).to_string(), words::line_name(account.line, lang).to_string()];
     if let Some(owner) = account.owner_name.as_ref().filter(|o| Some(o.as_str()) != account.nickname.as_deref()) {
@@ -47,6 +51,19 @@ pub(crate) fn header(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, l
         svg.text(x + w - pw / 2.0, y + 24.5, label, f, Align::Middle);
     }
     60.0
+}
+
+/// What went wrong the last time the line was checked, in a tinted strip. Returns its
+/// height, 0 when nothing did.
+pub(crate) fn notice(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, look: &Look) -> f32 {
+    let Some(error) = &account.last_error else { return 0.0 };
+    let h = 40.0;
+    svg.frame(area(x, y, w, h), 12.0, DANGER_TINT, "none", 0.0);
+    svg.caution(x + 14.0, y + 11.0, 18.0);
+    let f = font(13.0, 600, DANGER);
+    let text = svg.fit(&words::refresh_failed(error, account.last_attempt, look.now, look.clock, look.lang), f, w - 60.0);
+    svg.text(x + 42.0, y + 25.0, &text, f, Align::Start);
+    h
 }
 
 /// The main bundle's panel. Returns its height.
@@ -94,16 +111,19 @@ pub(crate) fn main_panel(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Accoun
     let fill = if s.dim { GREY_BAR } else if s.low { DANGER } else { YELLOW };
     svg.bar(area(x + pad, bar_y, bar_w, 10.0), b.remaining_pct() / 100.0, fill, SURFACE);
     let alert = account.alert_for(b, true);
+    let levels = alert.highest_first(b);
     if alert.enabled && b.total > 0.0 {
-        let at = (alert.threshold(b) / b.total).clamp(0.0, 1.0) as f32;
-        let mx = x + pad + bar_w * at;
-        svg.rect(mx - 1.5, bar_y - 4.0, 3.0, 18.0, 1.5, INK);
+        for t in &levels {
+            let at = (t.in_units(b) / b.total).clamp(0.0, 1.0) as f32;
+            let mx = x + pad + bar_w * at;
+            svg.rect(mx - 1.5, bar_y - 4.0, 3.0, 18.0, 1.5, INK);
+        }
     }
     let small = font(12.0, 400, MUTED);
     let used = if lang == Lang::Ar { format!("استُخدم {} {}", format::amount(b.used(), b.unit), words::unit_name(b.unit, lang)) } else { format!("{} {} used", format::amount(b.used(), b.unit), words::unit_name(b.unit, lang)) };
     svg.text(x + pad, bar_y + 30.0, &used, small, Align::Start);
     if alert.enabled {
-        let at = format!("{} {}", format::amount_short(alert.threshold(b), b.unit), words::unit_name(b.unit, lang));
+        let at = levels.iter().map(|t| format!("{} {}", format::amount_short(t.in_units(b), b.unit), words::unit_name(b.unit, lang))).collect::<Vec<_>>().join(" · ");
         svg.text(x + w - pad, bar_y + 30.0, &if lang == Lang::Ar { format!("تنبيه عند {at}") } else { format!("Alert at {at}") }, small, Align::End);
     }
     h
@@ -203,6 +223,10 @@ pub(crate) fn image(account: &Account, look: &Look) -> Svg {
 fn layout(svg: &mut Svg, account: &Account, look: &Look, pad: f32, inner: f32) -> f32 {
     let mut y = pad;
     y += header(svg, pad, y, inner, account, look.lang) + 14.0;
+    let n = notice(svg, pad, y, inner, account, look);
+    if n > 0.0 {
+        y += n + 12.0;
+    }
     y += main_panel(svg, pad, y, inner, account, look) + 12.0;
     y += facts(svg, pad, y, inner, account, look) + 12.0;
     let o = others(svg, pad, y, inner, account, look);

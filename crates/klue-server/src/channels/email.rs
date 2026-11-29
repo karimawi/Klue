@@ -149,7 +149,14 @@ pub fn report_mail(lines: &[Account], look: &Look, pdf: Vec<u8>) -> Mail {
         let cell = |s: String, a: &str| format!(r#"<td style="padding:12px 0;border-bottom:1px solid {HAIRLINE};vertical-align:top;text-align:{a}">{s}</td>"#);
         rows.push_str("<tr>");
         rows.push_str(&cell(
-            format!(r#"<div style="font:700 14px/1.3 {f};color:{INK}">{}</div><div style="font:400 12px/1.4 {f};color:{MUTED}">{} · <span dir="ltr">{}</span></div>"#, esc(&x.name), x.carrier_name, esc(&x.number)),
+            format!(
+                r#"<div style="font:700 14px/1.3 {f};color:{INK}">{}{}</div><div style="font:400 12px/1.4 {f};color:{MUTED}">{} · <span dir="ltr">{}</span></div>{}"#,
+                esc(&x.name),
+                if x.failing { format!(r#" <span style="color:{DANGER}">⚠</span>"#) } else { String::new() },
+                x.carrier_name,
+                esc(&x.number),
+                x.problem.as_ref().map(|p| format!(r#"<div style="font:600 12px/1.4 {f};color:{DANGER}">{}</div>"#, esc(p))).unwrap_or_default()
+            ),
             align,
         ));
         rows.push_str(&cell(
@@ -161,6 +168,9 @@ pub fn report_mail(lines: &[Account], look: &Look, pdf: Vec<u8>) -> Mail {
         rows.push_str(&cell(format!(r#"<div style="font:600 13px/1.3 {f};color:{INK}">{}</div>"#, esc(&balance)), end));
         rows.push_str("</tr>");
         text.push_str(&format!("{} · {}: {left} {} ({pct:.0}%), {renews}, {balance}\n", x.carrier_name, x.name, if of.is_empty() { String::new() } else { format!("{} {of}", words::pick(lang, "of", "من")) }));
+        if let Some(problem) = &x.problem {
+            text.push_str(&format!("  ⚠ {problem}\n"));
+        }
     }
     let count = if lang == Lang::Ar { format!("{} خط", lines.len()) } else { format!("{} lines", lines.len()) };
     let content = format!(
@@ -198,14 +208,14 @@ pub fn test_mail(look: &Look) -> Mail {
 }
 
 /// The message as sent: plain text and HTML, the logo inline, and the attachment.
-pub fn message(settings: &EmailSettings, mail: Mail) -> Result<Message, String> {
+pub fn message(settings: &EmailSettings, to: &[String], mail: Mail) -> Result<Message, String> {
     let from_text = if settings.from.trim().is_empty() { settings.username.clone() } else { settings.from.clone() };
     let from: Mailbox = from_text.parse().map_err(|e| format!("the sender address: {e}"))?;
-    if settings.to.is_empty() {
+    if to.is_empty() {
         return Err("there's no recipient".into());
     }
     let mut builder = Message::builder().from(from).subject(mail.subject);
-    for to in &settings.to {
+    for to in to {
         builder = builder.to(to.parse::<Mailbox>().map_err(|e| format!("{to}: {e}"))?);
     }
     let logo = klue_report::logo_png(56).unwrap_or_default();
@@ -221,12 +231,13 @@ pub fn message(settings: &EmailSettings, mail: Mail) -> Result<Message, String> 
     builder.multipart(body).map_err(|e| e.to_string())
 }
 
-pub async fn send(state: &Arc<State>, mail: Mail) -> Result<(), String> {
+/// Sends a mail to these addresses, through the mail server in Settings.
+pub async fn send(state: &Arc<State>, to: &[String], mail: Mail) -> Result<(), String> {
     let settings = state.settings().email;
     if settings.host.trim().is_empty() {
         return Err("there's no mail server yet".into());
     }
-    let message = message(&settings, mail)?;
+    let message = message(&settings, to, mail)?;
     let builder = match settings.security {
         SmtpSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(&settings.host).map_err(|e| e.to_string())?,
         SmtpSecurity::StartTls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&settings.host).map_err(|e| e.to_string())?,
@@ -249,17 +260,18 @@ mod tests {
     #[test]
     fn mails_have_text_html_the_logo_and_the_report() {
         let data = klue_engine::demo::data();
-        let settings = EmailSettings { host: "smtp.example.com".into(), username: "klue@example.com".into(), to: vec!["me@example.com".into()], ..Default::default() };
+        let settings = EmailSettings { host: "smtp.example.com".into(), username: "klue@example.com".into(), ..Default::default() };
+        let to = vec!["me@example.com".to_string()];
         for lang in [Lang::En, Lang::Ar] {
             let look = Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()) };
             let account = &data.accounts[1];
             let bundle = account.main_bundle().unwrap().clone();
-            let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle, threshold: 5.0 };
+            let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle, threshold: 5.0, at: None };
             let alert = alert_mail(account, &event, &look);
             assert!(alert.html.contains("cid:klue-logo") && alert.html.contains(SITE) && alert.html.contains("Home VPS"));
             let report = report_mail(&data.accounts, &look, b"%PDF-1.7 test".to_vec());
             assert!(report.html.contains("02 2358 4417") && report.text.contains("62.4"));
-            let sent = String::from_utf8(message(&settings, report).unwrap().formatted()).unwrap();
+            let sent = String::from_utf8(message(&settings, &to, report).unwrap().formatted()).unwrap();
             for part in ["multipart/mixed", "multipart/alternative", "multipart/related", "text/plain", "text/html", "image/png", "application/pdf", "klue-report-"] {
                 assert!(sent.contains(part), "{part} missing");
             }

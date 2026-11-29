@@ -91,6 +91,8 @@ pub struct SettingsForm {
     pub section: Section,
     /// Text in the all-numbers threshold and lead-time fields.
     percent: String,
+    /// Text in the fields for the shares alerted at after the first.
+    more: Vec<String>,
     lead: String,
     /// "Apply to all numbers" was pressed and nothing changed since.
     applied: bool,
@@ -123,7 +125,10 @@ pub struct Remote {
     cleared: BTreeSet<String>,
     /// Email fields kept as typed.
     port: String,
-    to: String,
+    /// Each email destination's addresses, by id.
+    to: BTreeMap<String, String>,
+    /// The chat, destination or webhook whose lines are being picked.
+    open_lines: Option<Target>,
     tests: BTreeMap<String, Test>,
     /// A test asked for while there were changes: it runs once they're saved.
     test_after_save: Option<String>,
@@ -138,6 +143,9 @@ pub struct Remote {
     new_key: String,
     report: Option<Result<String, String>>,
     making_report: bool,
+    cleaning: bool,
+    /// What Clean up freed, or why it couldn't.
+    cleaned: Option<Result<u64, Error>>,
 }
 
 impl Remote {
@@ -147,7 +155,7 @@ impl Remote {
 
     fn take(&mut self, settings: ServerSettings) {
         self.port = settings.email.port.to_string();
-        self.to = settings.email.to.join(", ");
+        self.to = settings.email.destinations.iter().map(|d| (d.id.clone(), d.to.join(", "))).collect();
         self.saved = Some(settings.clone());
         self.draft = Some(settings);
         self.secrets.clear();
@@ -162,7 +170,7 @@ impl Remote {
 
 impl SettingsForm {
     pub fn new(section: Section, snap: &Snapshot) -> Self {
-        let alerts = snap.data.settings.alerts;
+        let alerts = &snap.data.settings.alerts;
         let mut remote = Remote::default();
         if let Some(settings) = server::current().and_then(|s| s.status().settings) {
             remote.take(settings);
@@ -171,6 +179,7 @@ impl SettingsForm {
         Self {
             section,
             percent: format::amount_short(alerts.percent_or_default(), Unit::Gb),
+            more: alerts.more.iter().map(|&n| format::amount_short(n, Unit::Gb)).collect(),
             lead: alerts.renewal.value.to_string(),
             applied: false,
             connect: connection::ConnectForm::new(),
@@ -187,6 +196,14 @@ pub enum Kind {
     Renewal,
 }
 
+/// Whose lines and alerts: a Telegram chat, an email destination or a webhook.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Chat(i64),
+    Mail(String),
+    Hook(String),
+}
+
 /// A change to the server's settings, kept until Save.
 #[derive(Debug, Clone)]
 pub enum Edit {
@@ -197,23 +214,23 @@ pub enum Edit {
     ProxyUser(String),
     /// `None` is every carrier.
     ProxyCarrier(Option<Carrier>),
-    TelegramAlert(Kind),
-    TelegramDaily,
     Unlink(i64),
+    /// A chat's, destination's or webhook's lines: every line, or one ticked or unticked.
+    AllLines(Target),
+    Line(Target, String),
+    Alert(Target, Kind),
+    Daily(Target),
     MailOn,
     MailHost(String),
     MailPort(String),
     MailSecurity(SmtpSecurity),
     MailUser(String),
     MailFrom(String),
-    MailTo(String),
-    MailAlert(Kind),
-    MailDaily,
-    HookAlert(String, Kind),
-    HookDaily(String),
+    MailAdd,
+    MailName(String, String),
+    MailTo(String, String),
+    MailDelete(String),
     HookDelete(String),
-    ReportAll,
-    ReportLine(String),
     ReportPeriod(ReportPeriod),
     ReportTime(String),
 }
@@ -235,6 +252,10 @@ pub enum Msg {
     AllMain,
     AllOthers,
     AllPercent(String),
+    /// The shares alerted at after the first: one changed, one more, one less.
+    AllMore(usize, String),
+    AllMoreAdd,
+    AllMoreRemove(usize),
     AllReminder,
     AllLead(String),
     AllLeadUnit(LeadUnit),
@@ -254,6 +275,8 @@ pub enum Msg {
 
     // Connected
     TryNow,
+    CleanUp,
+    CleanedUp(Result<klue_engine::remote::Cleaned, Error>),
     NewKey(String),
     UseKey,
     KeepHere,
@@ -270,6 +293,8 @@ pub enum Msg {
     Link,
     Linked(Result<TelegramLink, Error>),
     Hook(channels::HookMsg),
+    /// Opens or closes a lines picker.
+    PickLines(Target),
     SaveReport,
     ReportMade(Result<Vec<u8>, Error>),
     ReportSaved(Option<Result<String, String>>),
@@ -352,7 +377,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         Msg::KeepInTray => shared.update(|d| d.settings.keep_in_tray = !d.settings.keep_in_tray),
         Msg::RefreshEvery(r) => shared.apply(Op::SetRefreshAll { every: r }),
         Msg::Clock(c) => shared.update(|d| d.settings.clock = c),
-        msg @ (Msg::AllMain | Msg::AllOthers | Msg::AllPercent(_) | Msg::AllReminder | Msg::AllLead(_) | Msg::AllLeadUnit(_) | Msg::AllRenewalDay) => {
+        msg @ (Msg::AllMain
+        | Msg::AllOthers
+        | Msg::AllPercent(_)
+        | Msg::AllMore(..)
+        | Msg::AllMoreAdd
+        | Msg::AllMoreRemove(_)
+        | Msg::AllReminder
+        | Msg::AllLead(_)
+        | Msg::AllLeadUnit(_)
+        | Msg::AllRenewalDay) => {
             f.applied = false;
             let mut alerts = shared.settings().alerts;
             match msg {
@@ -364,6 +398,30 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
                         alerts.percent = Some(n.clamp(0.0, 100.0));
                     }
                     f.percent = text;
+                }
+                Msg::AllMore(i, text) => {
+                    let text: String = text.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(5).collect();
+                    if let Ok(n) = text.parse::<f64>()
+                        && let Some(slot) = alerts.more.get_mut(i)
+                    {
+                        *slot = n.clamp(0.0, 100.0);
+                    }
+                    if let Some(slot) = f.more.get_mut(i) {
+                        *slot = text;
+                    }
+                }
+                Msg::AllMoreAdd if alerts.more.len() + 1 < super::modals::MAX_THRESHOLDS => {
+                    let last = alerts.more.last().copied().unwrap_or(alerts.percent_or_default());
+                    let half = last / 2.0;
+                    let n = if half >= 2.0 { half.round() } else { (half * 10.0).round() / 10.0 };
+                    alerts.more.push(n);
+                    f.more.push(format::amount_short(n, Unit::Gb));
+                }
+                Msg::AllMoreRemove(i) if i < alerts.more.len() => {
+                    alerts.more.remove(i);
+                    if i < f.more.len() {
+                        f.more.remove(i);
+                    }
                 }
                 Msg::AllReminder => alerts.renewal.enabled = !alerts.renewal.enabled,
                 Msg::AllLead(text) => {
@@ -388,7 +446,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         msg @ (Msg::Address(_) | Msg::Key(_) | Msg::Name(_) | Msg::Keep | Msg::Check | Msg::Checked(_) | Msg::Connect | Msg::Connected(_) | Msg::ConnectBack) => {
             return connection::update_connect(f, msg, &shared, lang, clock);
         }
-        msg @ (Msg::TryNow | Msg::NewKey(_) | Msg::UseKey | Msg::KeepHere | Msg::Back(_) | Msg::SwitchedBack(_)) => return connection::update_connected(f, msg, &shared),
+        msg @ (Msg::TryNow | Msg::CleanUp | Msg::CleanedUp(_) | Msg::NewKey(_) | Msg::UseKey | Msg::KeepHere | Msg::Back(_) | Msg::SwitchedBack(_)) => {
+            return connection::update_connected(f, msg, &shared);
+        }
 
         Msg::Edit(edit) => {
             if let Some(draft) = &mut f.remote.draft {
@@ -490,6 +550,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
             f.remote.link = Some(result);
         }
         Msg::Hook(m) => return channels::update_hook(&mut f.remote, m),
+        Msg::PickLines(target) => {
+            f.remote.open_lines = if f.remote.open_lines.as_ref() == Some(&target) { None } else { Some(target) };
+        }
         Msg::SaveReport => {
             let Some(settings) = f.remote.saved.clone() else {
                 return Task::none();
@@ -835,9 +898,34 @@ fn about<'a>(ctx: &Ctx<'a>) -> El<'a> {
 fn alerts<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
     let p = ctx.p;
     let s = ctx.s;
-    let a = ctx.app.snap.data.settings.alerts;
+    let a = &ctx.app.snap.data.settings.alerts;
     let row_of = |items: Vec<El<'a>>| -> El<'a> { container(ctx.row(items).spacing(10).align_y(Alignment::Center)).padding([10, 0]).into() };
     let percent = super::modals::number_field(ctx, &f.percent, |t| wrap(Msg::AllPercent(t)), 52.0, !(a.main_quota || a.other_bundles));
+    // The first share, and any others alerted at after it.
+    let dim = !(a.main_quota || a.other_bundles);
+    let room = a.more.len() + 1 < super::modals::MAX_THRESHOLDS;
+    let first = ctx.row(vec![
+        ctx.toggle(a.main_quota, wrap(Msg::AllMain)),
+        container(ctx.semi(s.all_low_quota, 13.5)).width(Length::Fill).align_x(ctx.start()).into(),
+        percent,
+        ctx.muted(s.percent_left, 13.5).into(),
+        super::modals::side_button(ctx, Icon::Plus, s.add_alert, room.then(|| wrap(Msg::AllMoreAdd))),
+    ]);
+    let mut more = column![first.spacing(10).align_y(Alignment::Center)].spacing(6);
+    for (i, text) in f.more.iter().enumerate() {
+        more = more.push(
+            ctx.row(vec![
+                Space::new().width(36).into(),
+                container(ctx.muted(s.also_at, 12.5)).width(Length::Fill).align_x(ctx.start()).into(),
+                super::modals::number_field(ctx, text, move |t| wrap(Msg::AllMore(i, t)), 52.0, dim),
+                ctx.muted(s.percent_left, 13.5).into(),
+                super::modals::side_button(ctx, Icon::Close, s.remove_alert, Some(wrap(Msg::AllMoreRemove(i)))),
+            ])
+            .spacing(10)
+            .align_y(Alignment::Center),
+        );
+    }
+    let more = container(more).padding([10, 0]);
     let lead = super::modals::number_field(ctx, &f.lead, |t| wrap(Msg::AllLead(t)), 52.0, !a.renewal.enabled);
     let units = ctx.segmented(
         [(LeadUnit::Days, s.days), (LeadUnit::Hours, s.hours)].into_iter().map(|(u, label)| (label.to_string(), a.renewal.unit == u, Some(wrap(Msg::AllLeadUnit(u))))).collect(),
@@ -855,7 +943,7 @@ fn alerts<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
         ctx.caps(s.all_alerts),
         gap(6.0),
         hline(p.dv, 2.0),
-        row_of(vec![ctx.toggle(a.main_quota, wrap(Msg::AllMain)), ctx.semi(s.all_low_quota, 13.5).into(), percent, ctx.muted(s.percent_left, 13.5).into()]),
+        more,
         hline(p.dvs, 1.0),
         row_of(vec![ctx.toggle(a.other_bundles, wrap(Msg::AllOthers)), ctx.body(s.all_other_bundles, 13.5).into()]),
         hline(p.dvs, 1.0),

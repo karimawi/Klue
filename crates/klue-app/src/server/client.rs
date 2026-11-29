@@ -14,8 +14,8 @@ use klue_core::{FetchError, LineType, Usage, store::Lang};
 use klue_engine::{
     Op,
     remote::{
-        APP_VERSION, CaptchaAnswer, Copied, Copy, DEVICE_ID, DEVICE_NAME, Event, Failure, Health, OthersRequest, PORT, ProxySettings, ProxyTest, Reading, RefreshRequest, ReportPeriod, SecretUpdate,
-        Sent, ServerSettings, Sync, TelegramLink, VerifyRequest,
+        APP_VERSION, CaptchaAnswer, Cleaned, Copied, Copy, DEVICE_ID, DEVICE_NAME, Event, Failure, Health, LogPage, OthersRequest, PORT, ProxySettings, ProxyTest, Reading, RefreshRequest, ReportPeriod,
+        SecretUpdate, Sent, ServerSettings, Sync, TelegramLink, VerifyRequest,
     },
 };
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
@@ -97,6 +97,7 @@ const SIGN_IN: Duration = Duration::from_secs(150);
 
 impl Client {
     pub fn new(address: &str, secret: &str, fingerprint: &str, device: Device) -> Client {
+        crate::console::hide(secret);
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let pinned = Arc::new(Pinned { fingerprint: fingerprint.to_string(), seen: Mutex::new(None), algorithms: provider.signature_verification_algorithms });
         let tls = || {
@@ -277,6 +278,22 @@ impl Client {
     /// `telegram`, `email`, `report` or `webhook-<id>`.
     pub async fn test(&self, channel: &str) -> Result<Sent, Error> {
         self.post(&format!("/v1/test/{channel}"), &(), Some(Duration::from_secs(120))).await
+    }
+
+    /// Removes what was left behind in the server's data folder.
+    pub async fn clean_storage(&self) -> Result<Cleaned, Error> {
+        self.post("/v1/storage/clean", &(), None).await
+    }
+
+    /// The server's own log after line `after` (0 for the latest). `None` from a server too
+    /// old to share it.
+    pub async fn logs(&self, after: u64) -> Result<Option<LogPage>, Error> {
+        let response = match self.send(self.request(&self.http, Method::GET, "/v1/logs").query(&[("after", after)])).await {
+            Ok(response) => response,
+            Err(Error::Server(detail)) if detail.starts_with("404") => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        response.json().await.map(Some).map_err(|e| Error::Server(e.to_string()))
     }
 
     pub async fn telegram_link(&self) -> Result<TelegramLink, Error> {

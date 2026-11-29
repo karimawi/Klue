@@ -78,7 +78,7 @@ fn build(l: Line) -> Account {
         .collect();
     for (bundle, B(.., alert)) in bundles.iter().zip(&l.bundles) {
         let pref = match alert {
-            Some(v) => BundleAlert { enabled: true, value: *v, mode: ThresholdMode::Amount },
+            Some(v) => BundleAlert { enabled: true, value: *v, mode: ThresholdMode::Amount, more: Vec::new() },
             None => BundleAlert { enabled: false, ..BundleAlert::default_for(bundle, false) },
         };
         a.alerts.bundles.insert(bundle.key.clone(), pref);
@@ -205,6 +205,9 @@ fn bundle_ar(index: usize, kind: BundleKind, name: &str, pkg_ar: Option<&str>) -
     }
 }
 
+/// The demo line that can't be refreshed, to show what that looks like.
+const UNREACHABLE: &str = "01099214470";
+
 pub fn data() -> AppData {
     use BundleKind as K;
     use Unit as U;
@@ -247,7 +250,11 @@ pub fn data() -> AppData {
             kept: Kept::Nothing,
         },
     ];
-    let accounts: Vec<Account> = lines.into_iter().map(build).collect();
+    let mut accounts: Vec<Account> = lines.into_iter().map(build).collect();
+    if let Some(a) = accounts.iter_mut().find(|a| a.number == UNREACHABLE) {
+        a.last_error = Some(FetchError::Network("connection timed out".into()));
+        a.last_attempt = Some(Utc::now() - chrono::Duration::minutes(4));
+    }
     let mains = |at: &[usize]| at.iter().map(|&i| Card::main(&accounts[i].id)).collect::<Vec<_>>();
     // Home with every line and the second landline's minutes beside its internet, and a tab
     // of two of the lines.
@@ -462,6 +469,9 @@ fn orange_units_line(number: String, renew: DateTime<Utc>) -> Usage {
 /// Fake refresh: same numbers, new time.
 pub async fn refresh(account: &Account) -> Result<Usage, FetchError> {
     tokio::time::sleep(Duration::from_millis(1200)).await;
+    if account.number == UNREACHABLE {
+        return Err(FetchError::Network("connection timed out".into()));
+    }
     let mut usage = account.usage.clone().ok_or(FetchError::Unsupported)?;
     usage.fetched_at = Utc::now();
     Ok(usage)

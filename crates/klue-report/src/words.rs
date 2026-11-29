@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Datelike, Local, Timelike, Utc};
 use klue_core::{
-    BundleKind, BundleState, Carrier, LineType, Unit,
+    BundleKind, BundleState, Carrier, FetchError, LineType, Unit,
     store::{Clock, Lang},
 };
 
@@ -161,6 +161,35 @@ pub fn date_range(from: DateTime<Utc>, to: DateTime<Utc>, lang: Lang) -> String 
         format!("{} – {} {} {}", a.day(), b.day(), months[b.month0() as usize], b.year())
     } else {
         format!("{} – {} {}", date_short(from, lang), date_short(to, lang), b.year())
+    }
+}
+
+/// What went wrong the last time a line was checked, in a few words.
+pub fn problem(e: &FetchError, lang: Lang) -> &'static str {
+    match e {
+        FetchError::BadCredentials => pick(lang, "Password not accepted", "كلمة المرور غير صحيحة"),
+        FetchError::CaptchaUnsolved => pick(lang, "Captcha needed", "مطلوب رمز تحقق"),
+        FetchError::CaptchaRejected => pick(lang, "Captcha not accepted", "لم يُقبل رمز التحقق"),
+        FetchError::CaptchaBlocked(_) => pick(lang, "Sign-ins paused", "تسجيل الدخول متوقف مؤقتاً"),
+        FetchError::NoLine(_) => pick(lang, "Line not found", "الخط غير موجود"),
+        FetchError::Network(_) => pick(lang, "No connection", "لا يوجد اتصال"),
+        FetchError::InvalidNumber(_) => pick(lang, "Check the number", "رقم غير صحيح"),
+        FetchError::NoPassword => pick(lang, "Password missing", "كلمة المرور غير محفوظة"),
+        FetchError::Unsupported => pick(lang, "Not supported yet", "غير مدعوم بعد"),
+        FetchError::Carrier(_) | FetchError::Unexpected(_) | FetchError::AlreadyAdded { .. } => pick(lang, "Carrier error", "خطأ من الشركة"),
+    }
+}
+
+/// "Last refresh failed: No connection · 09:41", with the day when it wasn't today.
+pub fn refresh_failed(e: &FetchError, tried: Option<DateTime<Utc>>, now: DateTime<Utc>, clock: Clock, lang: Lang) -> String {
+    let lead = format!("{}: {}", pick(lang, "Last refresh failed", "فشل آخر تحديث"), problem(e, lang));
+    match tried {
+        Some(at) => {
+            let today = at.with_timezone(&Local).date_naive() == now.with_timezone(&Local).date_naive();
+            let when = if today { time(at, clock, lang) } else { format!("{} {}", date_short(at, lang), time(at, clock, lang)) };
+            format!("{lead} · {when}")
+        }
+        None => lead,
     }
 }
 

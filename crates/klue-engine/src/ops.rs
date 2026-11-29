@@ -95,7 +95,7 @@ pub fn apply(data: &mut AppData, op: &Op) {
         Op::MoveCarrier { carrier, onto } => data.move_carrier(*carrier, *onto),
         Op::MoveAccount { id, onto } => data.move_account(id, onto),
         Op::SetRefreshAll { every } => data.settings.refresh = *every,
-        Op::SetAlertDefaults { alerts } => data.settings.alerts = *alerts,
+        Op::SetAlertDefaults { alerts } => data.settings.alerts = alerts.clone(),
         Op::ApplyAlertDefaults => {
             data.settings.alerts.percent = Some(data.settings.alerts.percent_or_default());
             data.apply_alert_defaults();

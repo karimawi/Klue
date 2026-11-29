@@ -39,7 +39,13 @@ pub struct LineFacts {
     /// When it was last checked, "09:42".
     pub checked: Option<String>,
     pub failing: bool,
+    /// "Last refresh failed: No connection · 09:41".
+    pub problem: Option<String>,
 }
+
+/// Beside a line below its alert, and one whose last refresh failed.
+pub const LOW: &str = "🔴";
+pub const FAILED: &str = "⚠️";
 
 fn bundle(account: &Account, b: &Bundle, is_main: bool, lang: Lang) -> BundleFacts {
     BundleFacts {
@@ -70,6 +76,7 @@ pub fn facts(account: &Account, look: &Look) -> LineFacts {
         balance: usage.and_then(|u| u.balance_egp).map(|b| amount(b, Unit::Egp, lang)),
         checked: account.updated_at().map(|at| checked(at, look)),
         failing: account.last_error.is_some(),
+        problem: account.last_error.as_ref().map(|e| words::refresh_failed(e, account.last_attempt, look.now, look.clock, lang)),
     }
 }
 

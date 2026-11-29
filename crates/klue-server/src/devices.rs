@@ -34,7 +34,10 @@ impl Devices {
         let now = Utc::now();
         let save = {
             let Ok(mut known) = self.known.lock() else { return };
-            let device = known.entry(id.to_string()).or_insert_with(|| Device { id: id.to_string(), name: String::new(), version: None, first_seen: now, last_seen: now, connected: false });
+            let device = known.entry(id.to_string()).or_insert_with(|| {
+                tracing::info!("a new device: {name}");
+                Device { id: id.to_string(), name: String::new(), version: None, first_seen: now, last_seen: now, connected: false }
+            });
             let changed = device.name != name || device.version.as_deref() != version;
             device.name = name.to_string();
             device.version = version.map(String::from);
@@ -48,10 +51,15 @@ impl Devices {
 
     /// Marks `id` as listening until the guard is dropped.
     pub fn listening(&self, id: &str) -> Listening {
+        let name = self.known.lock().ok().and_then(|k| k.get(id).map(|d| d.name.clone())).unwrap_or_else(|| "A device".into());
         if let Ok(mut live) = self.live.lock() {
-            *live.entry(id.to_string()).or_default() += 1;
+            let n = live.entry(id.to_string()).or_default();
+            *n += 1;
+            if *n == 1 {
+                tracing::info!("{name} connected");
+            }
         }
-        Listening { id: id.to_string(), live: self.live.clone() }
+        Listening { id: id.to_string(), name, live: self.live.clone() }
     }
 
     pub fn list(&self) -> Vec<Device> {
@@ -86,6 +94,7 @@ impl Devices {
 
 pub struct Listening {
     id: String,
+    name: String,
     live: Arc<Mutex<HashMap<String, usize>>>,
 }
 
@@ -97,6 +106,7 @@ impl Drop for Listening {
             *n = n.saturating_sub(1);
             if *n == 0 {
                 live.remove(&self.id);
+                tracing::info!("{} disconnected", self.name);
             }
         }
     }

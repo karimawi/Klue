@@ -11,6 +11,7 @@ use tracing::Level;
 use super::{Ctx, El, hline};
 use crate::{
     app::{App, CONSOLE_SCROLL, Message},
+    assets::Icon,
     theme,
 };
 
@@ -50,7 +51,10 @@ pub fn view(app: &App) -> El<'_> {
                 Level::INFO => p.tx,
                 _ => p.mu,
             };
+            // Klue Server's lines have a cloud.
+            let from: El<'_> = if line.server { ctx.icon(Icon::Cloud, 13.0, p.ac_tx) } else { iced::widget::Space::new().into() };
             row![
+                container(from).width(14).height(16).center_y(16),
                 mono(line.at.format("%H:%M:%S%.3f").to_string(), 12.0, p.mu),
                 container(mono(line.level.to_string(), 12.0, color).font(Font { weight: Weight::Bold, ..Font::MONOSPACE })).width(48),
                 container(mono(short_target(&line.target), 12.0, p.mu)).width(190).clip(true),
