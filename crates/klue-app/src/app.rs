@@ -19,6 +19,7 @@ use klue_core::{
     Carrier,
     store::{Account, Card, Group, Lang, Theme},
 };
+use klue_engine::Op;
 use tokio::sync::oneshot;
 
 use klue_core::update::{Release, Version};
@@ -43,6 +44,8 @@ pub struct CaptchaAsk {
     pub image: iced::widget::image::Handle,
     pub input: String,
     reply: Arc<Mutex<Option<oneshot::Sender<Option<String>>>>>,
+    /// Asked by Klue Server, which closes it when it's answered elsewhere.
+    server_id: Option<String>,
 }
 
 impl CaptchaAsk {
@@ -83,6 +86,8 @@ pub enum Message {
     /// Another Klue was started.
     SecondInstance(crate::instance::Request),
     Captcha(CaptchaAsk),
+    /// Alerts and captchas from Klue Server.
+    ServerNote(Box<crate::server::Note>),
     CaptchaInput(String),
     CaptchaSubmit,
     CaptchaCancel,
@@ -196,6 +201,8 @@ pub enum ModalKind {
     Rename(String),
     Alerts(String),
     Settings,
+    /// Settings, at one of its sections.
+    SettingsAt(ui::settings::Section),
     /// The numbers put away with Archive.
     Archived,
     /// Export these numbers to a file.
@@ -396,8 +403,14 @@ impl App {
             } else {
                 Subscription::none()
             },
+            if ui::settings::waiting_for_chat(self) {
+                iced::time::every(Duration::from_secs(3)).map(|_| ui::settings::wrap(ui::settings::Msg::Load))
+            } else {
+                Subscription::none()
+            },
             Subscription::run(revisions),
             Subscription::run(captchas),
+            Subscription::run(server_notes),
             Subscription::run(systray::events).map(Message::Tray),
             Subscription::run(crate::instance::requests).map(Message::SecondInstance),
             iced::event::listen_with(keys),
@@ -475,6 +488,35 @@ impl App {
                 }
                 Task::batch([self.show_main(None), operation::focus(ui::modals::CAPTCHA_INPUT)])
             }
+            Message::ServerNote(note) => match *note {
+                crate::server::Note::Alert(event) => {
+                    if !self.disclaimer_due()
+                        && let Some(account) = self.snap.data.account(event.account_id()).cloned()
+                    {
+                        notify::send(&[(account, event)], self.lang());
+                    }
+                    Task::none()
+                }
+                crate::server::Note::Captcha { id, image } => {
+                    // The answer goes back to the server, from wherever it's typed.
+                    let (tx, rx) = oneshot::channel();
+                    let ask = CaptchaAsk { image: iced::widget::image::Handle::from_bytes(image), input: String::new(), reply: Arc::new(Mutex::new(Some(tx))), server_id: Some(id.clone()) };
+                    crate::server::RUNTIME.spawn(async move {
+                        if let Ok(code) = rx.await
+                            && let Some(server) = crate::server::current()
+                        {
+                            server.answer_captcha(id, code);
+                        }
+                    });
+                    self.update(Message::Captcha(ask))
+                }
+                crate::server::Note::CaptchaDone { id } => {
+                    if self.captcha.as_ref().is_some_and(|c| c.server_id.as_deref() == Some(id.as_str())) {
+                        self.captcha = None;
+                    }
+                    Task::none()
+                }
+            },
             Message::CaptchaInput(text) => {
                 if let Some(c) = &mut self.captcha {
                     c.input = text.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
@@ -515,8 +557,8 @@ impl App {
             }
             Message::PopupSettings => {
                 let show = self.update(Message::ShowMain(None));
-                self.modal = Modal::open(ModalKind::Settings, &self.snap);
-                show
+                let open = self.update(Message::OpenModal(ModalKind::Settings));
+                Task::batch([show, open])
             }
             Message::ShowHome => {
                 self.home = true;
@@ -583,7 +625,7 @@ impl App {
                     }
                     (DragItem::Group(id), DragItem::Group(onto)) => {
                         if id != onto {
-                            self.shared.update(|d| d.move_group(&id, &onto));
+                            self.shared.apply(Op::MoveGroup { id: id.clone(), onto });
                         }
                         self.update(Message::SelectGroup(id))
                     }
@@ -594,7 +636,7 @@ impl App {
                             return self.update(Message::OpenCard(card));
                         }
                         let group = self.shown_group().id;
-                        self.shared.update(|d| d.move_card(&group, &card, &onto));
+                        self.shared.apply(Op::MoveCard { group, card, onto });
                         Task::none()
                     }
                     _ => Task::none(),
@@ -648,13 +690,16 @@ impl App {
                 };
                 // A group's name is picked whole, so typing replaces it.
                 let pick = matches!(kind, ModalKind::Group(_));
+                let settings = matches!(kind, ModalKind::Settings | ModalKind::SettingsAt(_));
                 self.modal = Modal::open(kind, &self.snap);
+                // The server's settings are read fresh each time.
+                let load = if settings { Task::done(ui::settings::wrap(ui::settings::Msg::Load)) } else { Task::none() };
                 let focus = match first {
                     Some(id) if pick => operation::focus(id).chain(operation::select_all(id)),
                     Some(id) => operation::focus(id),
                     None => Task::none(),
                 };
-                Task::batch([ui::modals::top(), focus])
+                Task::batch([ui::modals::top(), focus, load])
             }
             Message::CloseModal => {
                 self.modal = Modal::None;
@@ -821,7 +866,7 @@ impl App {
         }
         self.update = UpdateState::Checking;
         if self.shared.demo {
-            let result = Ok(manual.then(|| Box::new(crate::demo::update())));
+            let result = Ok(manual.then(|| Box::new(crate::updater::demo_release())));
             return Task::perform(tokio::time::sleep(Duration::from_millis(900)), move |_| Message::UpdateChecked { manual, result: result.clone() });
         }
         let current = Version::parse(about::VERSION).unwrap_or(Version { major: 0, minor: 0, patch: 0, pre: None });
@@ -1124,8 +1169,21 @@ fn captchas() -> impl Stream<Item = Message> {
                 image: iced::widget::image::Handle::from_bytes(request.image),
                 input: String::new(),
                 reply: Arc::new(Mutex::new(Some(request.reply))),
+                server_id: None,
             };
             if output.send(Message::Captcha(ask)).await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+/// Alerts and captchas from Klue Server, once one is connected.
+fn server_notes() -> impl Stream<Item = Message> {
+    iced::stream::channel(8, async |mut output| {
+        let Some(mut rx) = crate::server::take_notes() else { return };
+        while let Some(note) = rx.recv().await {
+            if output.send(Message::ServerNote(Box::new(note))).await.is_err() {
                 break;
             }
         }

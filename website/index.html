@@ -42,7 +42,7 @@
 <section class="hero">
   <div class="wrap">
     <div class="hero-copy">
-      <span class="eyebrow"><span class="dot"></span>Free &amp; open source · <span data-version>v0.5.0 beta</span></span>
+      <span class="eyebrow"><span class="dot"></span>Free &amp; open source · <span data-version>v0.6.0 beta</span></span>
       <h1>Know before it <mark>runs out.</mark></h1>
       <p class="lede">Klue keeps the quota, balance and renewal date of your WE, Vodafone and Orange lines in one window, draws what you use, and warns you before anything runs dry.</p>
       <div class="hero-actions">
@@ -139,7 +139,7 @@
       <article class="card span-2 yellow reveal">
         <div class="icon icon-ink"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
         <h3>Your passwords stay home</h3>
-        <p>They live in your system's keychain and are only ever sent to your carrier. No Klue account, no Klue server, no tracking.</p>
+        <p>They live in your system's keychain and are only ever sent to your carrier. No Klue account, no tracking, and no server of ours: Klue Server, if you want it, runs on yours.</p>
         <div class="vault">
           <span class="vault-key"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg></span>
           <div><b>Klue</b><code>we:0223584417</code></div>
@@ -160,7 +160,7 @@
         <p>New versions show up on launch with what's changed, and install in one click.</p>
         <div class="update">
           <img src="assets/klue.svg" alt="" width="30" height="30">
-          <div><b>Klue 0.5.0 is available</b><span>Home, an add wizard, export and import</span></div>
+          <div><b>Klue 0.6.0 is available</b><span>Klue Server, a Telegram bot and daily reports</span></div>
           <em>Install</em>
         </div>
       </article>
@@ -239,37 +239,47 @@
 <section id="roadmap" class="dark-section">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">Coming next</span>
+      <span class="kicker">New in 0.6</span>
       <h2>Klue, around the clock.</h2>
-      <p>Klue Server is a Docker container you run on your own VPS. It checks your lines 24/7, even with your computer off, and the desktop app links to it with a key.</p>
+      <p>Klue Server is a Docker container you run on your own VPS. It checks your lines 24/7, even with your computer off, and every computer you use Klue on follows it with one key. You can switch back to a single computer at any time.</p>
     </div>
     <div class="road">
       <article class="road-card reveal">
-        <span class="soon-tag">Coming soon</span>
+        <span class="soon-tag new">New</span>
         <div class="icon"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01"/><path d="M6 17h.01"/></svg></div>
         <h3>Runs on any VPS</h3>
-        <p>One container, your server. Pair it with the app using its key and it picks up your numbers.</p>
-        <pre class="terminal"><span class="p">$</span> docker run -d -v klue:/data \
-    ghcr.io/karimawi/klue-server
+        <p>One container, your server, no domain needed. Paste its key into Settings → Server and your lines move over, with nothing deleted from your computer.</p>
+        <pre class="terminal"><span class="p">$</span> docker run -d --name klue-server -p 8443:8443 \
+    -v klue-data:/data ghcr.io/karimawi/klue-server
+<span class="p">$</span> docker logs klue-server
 <span class="ok">✓</span> Klue Server is running
-  Link key: <span class="p">KLUE-7F3A-29QX</span></pre>
+  Key: <span class="p">klue://203.0.113.7:8443#…</span></pre>
       </article>
       <article class="road-card reveal">
-        <span class="soon-tag">Coming soon</span>
+        <span class="soon-tag new">New</span>
         <div class="icon"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></div>
         <h3>A Telegram bot</h3>
-        <p>Ask for your balance from anywhere, and get your alerts right in your chats.</p>
+        <p>Your alerts in your chats, and your lines, their usage graphs and the PDF report whenever you ask.</p>
         <div class="chat">
-          <span class="bubble me">/quota</span>
-          <span class="bubble bot"><b>Home internet</b> 62.4 GB left · renews Mon 7 Dec</span>
-          <span class="bubble bot">⚠️ Only 10 GB left on Super 140</span>
+          <span class="bubble me">/home</span>
+          <span class="bubble bot"><b>Home internet</b> 62.4 GB left · renews Sat 12 Dec</span>
+          <span class="bubble bot">⚠️ Only 9.8 GB left on Super 140</span>
+        </div>
+      </article>
+      <article class="road-card reveal">
+        <span class="soon-tag new">New</span>
+        <div class="icon"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></div>
+        <h3>Reports, email and webhooks</h3>
+        <p>A daily report with a table of every line and a PDF of their graphs, by email. Alerts and reports to Discord, Slack, Google Chat, Teams, ntfy or any URL, sent by Klue.</p>
+        <div class="dests">
+          <span>Email</span><span>Discord</span><span>Slack</span><span>Google Chat</span><span>Teams</span><span>ntfy</span><span>Any URL</span>
         </div>
       </article>
       <article class="road-card reveal">
         <span class="soon-tag">Coming soon</span>
         <div class="icon"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg></div>
         <h3>Widgets on your phone</h3>
-        <p>Home-screen widgets for iPhone and Android, set up through Scriptable and similar apps.</p>
+        <p>Home-screen widgets for iPhone and Android, fed by your Klue Server.</p>
         <div class="widgets">
           <div class="widget">
             <div class="widget-top"><img src="assets/klue.svg" alt="" width="22" height="22"><span>Home internet</span></div>
@@ -305,7 +315,7 @@
       </details>
       <details>
         <summary>Where do my passwords go?</summary>
-        <p>Into your system's credential store: Windows Credential Manager, the macOS Keychain, or Secret Service on Linux. They're only ever sent to your carrier, to sign in. There's no Klue account and no Klue server in between.</p>
+        <p>Into your system's credential store: Windows Credential Manager, the macOS Keychain, or Secret Service on Linux. They're only ever sent to your carrier, to sign in. There's no Klue account in between. If you set up Klue Server, they're also kept on your own server, sealed, so it can sign in by itself.</p>
       </details>
       <details>
         <summary>Is it free?</summary>
@@ -333,7 +343,7 @@
       <img src="assets/klue.svg" alt="" width="72" height="72">
       <div>
         <h2>Get Klue.</h2>
-        <p>Free for Windows, macOS and Linux · <span data-version>v0.5.0 beta</span></p>
+        <p>Free for Windows, macOS and Linux · <span data-version>v0.6.0 beta</span></p>
       </div>
     </div>
     <div class="downloads reveal">

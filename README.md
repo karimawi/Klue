@@ -42,7 +42,8 @@
 - **Arabic and English.** A fully mirrored right-to-left layout, using the carriers' own Arabic names.
 - **Light, Dark and Match.** Match dresses the app in each carrier's colours.
 - **Stays out of the way.** A tray quick view of every number, launch at startup, built-in updates.
-- **Private.** Passwords stay in your system's credential store. Klue talks to your carrier and nothing else (apart from GitHub, to check for updates).
+- **Klue Server.** Run Klue on your own VPS in Docker and it checks your lines around the clock, even with your computer off. It sends alerts and a daily report through a Telegram bot, email and webhooks (Discord, Slack, Google Chat, Teams, ntfy), and keeps every computer you use Klue on in step. Set up from the app with one key; switch back any time.
+- **Private.** Passwords stay in your system's credential store. Klue talks to your carrier and nothing else (apart from GitHub, to check for updates). Klue Server runs on your own machine and only contacts the carriers and the channels you set up.
 
 ## Supported lines
 
@@ -53,7 +54,19 @@
 | Orange | Mobile, home internet (DSL) | |
 | e& | | DSL, Mobile |
 
-Also on the way: Klue Server, a Docker container that keeps watch around the clock on your own VPS, linked to the app with a key, with a Telegram bot and phone widgets.
+Also on the way: home-screen widgets for your phone, fed by Klue Server.
+
+## Klue Server
+
+On a VPS with Docker:
+
+```sh
+docker run -d --name klue-server --restart unless-stopped \
+  -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:latest
+docker logs klue-server
+```
+
+The log shows the server's key. In Klue, open **Settings → Server**, give it the server's address and the key, and your lines move over (nothing is deleted from your computer). Telegram, email, webhooks and the PDF report are set up from the same Settings. The server makes its own certificate and the key pins it, so no domain or reverse proxy is needed. More in [docs/server.md](docs/server.md).
 
 ## Screenshots
 
@@ -64,6 +77,7 @@ Also on the way: Klue Server, a Docker container that keeps watch around the clo
 | ![Match theme, low quota](docs/screenshots/match-we-low-quota.png) | ![Dark theme, Vodafone](docs/screenshots/dark-vodafone.png) |
 | ![Bundles and payments](docs/screenshots/vodafone-bundles-payments.png) | ![Arabic](docs/screenshots/arabic-rtl.png) |
 | ![Alerts](docs/screenshots/alerts.png) | ![Borrowed Flex bundle](docs/screenshots/vodafone-flex-borrowed.png) |
+| ![Klue Server in Settings](docs/screenshots/server.png) | ![Telegram in Settings](docs/screenshots/server-telegram.png) |
 | <img src="docs/screenshots/tray-quick-view.png" alt="Tray quick view" width="240"> | |
 
 ## Download

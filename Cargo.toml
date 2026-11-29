@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/klue-core", "crates/klue-app"]
+members = ["crates/klue-core", "crates/klue-engine", "crates/klue-report", "crates/klue-server", "crates/klue-app"]
 default-members = ["crates/klue-app"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-only"
@@ -13,6 +13,7 @@ repository = "https://github.com/karimawi/Klue"
 
 [workspace.dependencies]
 klue-core = { path = "crates/klue-core", default-features = false }
+klue-engine = { path = "crates/klue-engine" }
 
 chrono = { version = "0.4.45", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
@@ -30,7 +31,4 @@ strip = true
 
 # Deriving an export file's key would take seconds in a debug build.
 [profile.dev.package.argon2]
-opt-level = 3
-
-[profile.dev.package.blake2]
 opt-level = 3

@@ -2,6 +2,15 @@ Klue keeps the quota, balance and renewal date of your Egyptian telecom lines in
 
 This is a beta. If something looks off, please open an issue.
 
+## New in 0.6.0
+- Klue Server: Klue in a Docker container on your own VPS. It checks your lines around the clock, even with your computer off, and every computer you use Klue on follows it with one key. Run it, paste its key into Settings → Server, and your lines, their history, Home tabs and alert settings move over. Nothing is deleted from your computer, and you can switch back at any time, bringing everything back or returning to how your computer was
+- With a server, the title bar shows a cloud. If the server can't be reached, Klue shows what it last sent, changes you make wait until it's back, and Refresh here signs in from your computer
+- A Telegram bot of your own: alerts in your chats, and your lines, their usage graphs and the PDF report whenever you ask
+- Daily reports by email, with a table of every line and a PDF of their graphs, and alerts by email
+- Webhooks for Discord, Slack, Google Chat, Microsoft Teams, ntfy or any URL, for alerts and the daily report
+- Settings has sections down the side: General, Alerts, Data and Server, and with a server, Telegram, Email, Webhooks and Reports
+- The server can reach the carriers through a proxy, if they ever refuse requests from abroad
+
 ## New in 0.5.0
 - Home: the lines you pick, from any carrier, on one page as cards showing what's left and when they renew. A line's card shows its main bundle, and any of its other bundles can have a card too. Make tabs for groups of lines, and drag tabs and cards to put them in order
 - WE landlines (Ardy) and WE Mobile lines: their minutes, their bundles, balance and recharges, read through the My WE account of your home internet

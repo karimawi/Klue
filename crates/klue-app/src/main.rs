@@ -11,12 +11,12 @@ mod app;
 mod assets;
 mod autostart;
 mod console;
-mod demo;
 mod i18n;
 mod install;
 mod instance;
 mod notify;
 mod product;
+mod server;
 mod shared;
 mod sound;
 mod systray;
@@ -70,6 +70,9 @@ fn main() -> iced::Result {
     if !demo {
         install::register();
     }
-    let shared = shared::Shared::new(store, demo);
+    let dir = store.dir().to_path_buf();
+    let shared = shared::new(store, demo);
+    // Connected to Klue Server: the lines are there, and this copy follows it.
+    server::resume(&shared, &dir);
     app::run(shared, minimized || quick_view, quick_view, debug)
 }

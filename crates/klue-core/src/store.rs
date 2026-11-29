@@ -593,12 +593,20 @@ impl AppData {
 
     /// Adds a group after the others. Returns its id.
     pub fn add_group(&mut self, name: Option<String>) -> String {
+        let id = uuid::Uuid::new_v4().to_string();
+        self.insert_group(id.clone(), name);
+        id
+    }
+
+    /// Adds a group with the id given, after the others. An id already used is ignored.
+    pub fn insert_group(&mut self, id: String, name: Option<String>) {
         if self.groups.is_empty() {
             self.groups.push(Group::first());
         }
-        let id = uuid::Uuid::new_v4().to_string();
-        self.groups.push(Group { id: id.clone(), name: name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()), cards: Vec::new() });
-        id
+        if self.groups.iter().any(|g| g.id == id) {
+            return;
+        }
+        self.groups.push(Group { id, name: name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()), cards: Vec::new() });
     }
 
     /// An empty name goes back to the app's name for it.
@@ -681,6 +689,11 @@ impl Store {
         &self.dir
     }
 
+    /// The data file itself.
+    pub fn file(&self) -> PathBuf {
+        self.dir.join(DATA_FILE)
+    }
+
     /// A corrupt file is moved aside, not overwritten.
     pub fn load(&self) -> AppData {
         let path = self.dir.join(DATA_FILE);
@@ -729,6 +742,12 @@ pub struct VaultAccount {
     pub archived: bool,
     #[serde(default)]
     pub nickname: Option<String>,
+}
+
+impl VaultAccount {
+    pub fn of(a: &Account) -> Self {
+        Self { carrier: a.carrier, line: a.line, number: a.number.clone(), login: a.login.clone(), archived: a.archived, nickname: a.nickname.clone() }
+    }
 }
 
 const INDEX_USER: &str = "accounts";
@@ -788,17 +807,7 @@ impl Secrets {
 
     /// Saves the account list in the vault (passwords are separate entries).
     pub fn save_index(&self, accounts: &[Account]) {
-        let list: Vec<VaultAccount> = accounts
-            .iter()
-            .map(|a| VaultAccount {
-                carrier: a.carrier,
-                line: a.line,
-                number: a.number.clone(),
-                login: a.login.clone(),
-                archived: a.archived,
-                nickname: a.nickname.clone(),
-            })
-            .collect();
+        let list: Vec<VaultAccount> = accounts.iter().map(VaultAccount::of).collect();
         if let Ok(json) = serde_json::to_string(&list)
             && let Err(e) = write_entry(INDEX_USER, &json)
         {
@@ -808,6 +817,35 @@ impl Secrets {
 
     pub fn load_index(&self) -> Vec<VaultAccount> {
         read_entry(INDEX_USER).ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default()
+    }
+
+    /// Another secret by name, such as a Klue Server key. Names have a colon in front, so
+    /// they never meet a line's entry.
+    pub fn get_named(&self, name: &str) -> Option<String> {
+        let user = format!(":{name}");
+        if let Some(v) = self.memory.lock().ok().and_then(|m| m.get(&user).cloned()) {
+            return Some(v);
+        }
+        read_entry(&user).ok()
+    }
+
+    /// Returns `false` when it could only be kept in memory.
+    pub fn set_named(&self, name: &str, value: &str) -> bool {
+        let user = format!(":{name}");
+        if let Ok(mut m) = self.memory.lock() {
+            m.insert(user.clone(), value.to_string());
+        }
+        write_entry(&user, value).is_ok()
+    }
+
+    pub fn delete_named(&self, name: &str) {
+        let user = format!(":{name}");
+        if let Ok(mut m) = self.memory.lock() {
+            m.remove(&user);
+        }
+        if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, &user) {
+            let _ = entry.delete_credential();
+        }
     }
 }
 
