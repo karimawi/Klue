@@ -9,6 +9,7 @@ web page and no config file to edit.
 
 ```sh
 docker run -d --name klue-server --restart unless-stopped \
+  --log-opt max-size=10m --log-opt max-file=3 \
   -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:latest
 docker logs klue-server
 ```
@@ -116,14 +117,19 @@ appear once a server is connected.
 | General | Theme, language, time format, launch at startup, tray | This computer |
 | Alerts | Alert settings for all numbers, and which channels each kind of alert goes to | Server when connected |
 | Data | Export and import | — |
-| Server | Connect, or: status, name, devices, health, uptime, proxy, switch back | Server |
-| Telegram | Bot token, linked chats, what it sends | Server |
-| Email | SMTP, recipients, alerts, daily report | Server |
-| Webhooks | Discord, Slack, Google Chat, Teams, ntfy, any URL | Server |
-| Reports | Which lines, the period, the daily report's time, the language | Server |
+| Server | Connect, or: status, name, devices, health, storage, uptime, proxy, switch back | Server |
+| Telegram | Bot token, linked chats, and each chat's lines and what it gets | Server |
+| Email | The mail server, and destinations: each with its addresses, lines and what it gets | Server |
+| Webhooks | Discord, Slack, Google Chat, Teams, ntfy, any URL; each with its lines and what it gets | Server |
+| Reports | The period, the daily report's time, the language | Server |
 
 Refresh interval and carrier order also move to the server, since the server is what
 refreshes.
+
+Settings from 0.6 are carried over when the server starts: the alerts and daily report set
+for Telegram as a whole go to each linked chat, email's recipients become one destination,
+and the lines picked for reports become each chat's, destination's and webhook's lines (which
+now decide their alerts too).
 
 ### Server
 
@@ -141,6 +147,8 @@ Connected, it shows:
   disk filling up);
 - **Uptime** since the container started, and the time of the last refresh;
 - **Devices**: how many are connected now, and the ones seen in the last 30 days with when;
+- **Storage**: what the server keeps and the space left on the disk, with **Clean up now**
+  ([Storage](#storage));
 - **Proxy** for carrier requests (below);
 - Keep passwords on this computer; Switch back to this computer.
 
@@ -160,7 +168,30 @@ The server decides when an alert is due, so it's sent once whatever the number o
 Each kind of alert (a bundle running low, a renewal coming up, renewal day) can go to:
 
 - **Desktop**: every connected computer that has the app open shows it, as now;
-- **Telegram**, **Email**, and each **webhook**.
+- each linked **Telegram** chat, each **email** destination and each **webhook**, for the
+  lines it has ([below](#lines-for-each-chat-destination-and-webhook)).
+
+Settings → Alerts → **Where alerts go** has a row for each, with a switch per kind.
+
+A bundle can alert at several points: 20% and then 10%, say, or 5 GB and then 1 GB, each an
+amount in the bundle's unit or a share of it. Each one alerts once a cycle. A drop that passes
+several at once sends one alert, for the lowest. The line's Alerts dialog has **+** for
+another and × to remove one; the dashboard marks each on the meter. "Alerts for all numbers"
+in Settings takes extra shares too, for new lines and **Apply to all numbers**.
+
+## Lines for each chat, destination and webhook
+
+Each linked Telegram chat, each email destination and each webhook has its own lines: every
+line by default (and new ones as they're added), or the ones picked under **Change**. It gets
+alerts for those lines only, and its daily report has those lines only. A Telegram chat also
+sees only its lines when it asks: Home, the carriers, a line, its graph, **Refresh now**,
+`/refresh` and the full report. Destinations that share the same lines share one PDF.
+
+## Lines that couldn't be refreshed
+
+When a line's last refresh failed, a caution sign shows beside it on Home, in its tab and
+next to its name, with what went wrong and when it was tried. The images, the PDF report,
+Telegram's captions, the daily email and webhooks carry it too, with the same words.
 
 ## Telegram
 
@@ -170,6 +201,8 @@ Each kind of alert (a bundle running low, a renewal coming up, renewal day) can 
    it and pressing Start links that chat, and it appears in Settings by itself. Only linked
    chats get answers; anyone else is told the bot is private. More chats can be linked the
    same way, and removed from Settings.
+3. Each chat has its own lines, alerts and daily report switch in Settings → Telegram. A new
+   chat gets every line and the alerts, and no daily report until it's turned on.
 
 The bot sends alerts as set up, and the daily report if it's turned on. It also has a menu:
 
@@ -189,17 +222,22 @@ code") and to any open app.
 
 ## Email
 
-Email is for alerts and the daily report only. SMTP host, port, security (TLS, STARTTLS or
-none), username, password, sender and recipients, with a **Send a test** button.
+Email is for alerts and the daily report only. The mail server is set once: SMTP host, port,
+security (TLS, STARTTLS or none), username, password and sender. Then any number of
+destinations, each with a name, its addresses, its lines, what it gets (alerts, the daily
+report) and its own **Send a test**: the family's address with the home internet, say, and
+yours with everything.
 
 The daily report goes at the chosen time in the server's time zone: the container's `TZ`,
-`Africa/Cairo` unless set otherwise. Settings → Reports shows which. Its body is a table of every included line: what's left of
-the main bundle, the share left, when it renews, and the balance. The PDF report is attached.
+`Africa/Cairo` unless set otherwise. Settings → Reports shows which. Its body is a table of
+the destination's lines: what's left of the main bundle, the share left, when it renews, and
+the balance. The PDF report of the same lines is attached.
 Plain text is sent alongside the HTML for clients that don't show HTML.
 
 ## Webhooks
 
-Any number, each with a name, a kind, its URL and what it gets (alerts, the daily report):
+Any number, each with a name, a kind, its URL, its lines and what it gets (alerts, the daily
+report):
 
 | Kind | Sends |
 | --- | --- |
@@ -212,14 +250,52 @@ Any number, each with a name, a kind, its URL and what it gets (alerts, the dail
 
 ## Reports
 
-The PDF report has a summary page (every included line, what's left, renewals, balances)
-and a page per line: its bundles, balance and renewal, the graph of what was left over the
-period, and usage per day, with the average and the day it runs out at that rate. It's in
-the server's language, Arabic laid out right to left.
+The PDF report has a summary page (its lines, what's left, renewals, balances) and a page per
+line: its bundles, balance and renewal, the graph of what was left over the period, and usage
+per day, with the average and the day it runs out at that rate. It's in the server's
+language, Arabic laid out right to left.
 
-Settings → Reports picks the lines (all by default, and new lines join unless the user picked
-a list), the period (this billing cycle, 7 days or 30 days) and the daily report's time.
-**Save a report** makes one now and saves it on this computer.
+Settings → Reports picks the period (this billing cycle, 7 days or 30 days) and the daily
+report's time. Which lines a report has depends on where it goes: each chat, destination and
+webhook gets its own. **Save a report** makes one of every line now and saves it on this
+computer.
+
+## Storage
+
+The server keeps little, and keeps it from growing:
+
+- pictures and PDF reports are made in memory when they're asked for, and never written;
+- history thins out as it ages (every reading for two days, then one an hour to 14 days, then
+  one every six hours) and goes after 62 days;
+- devices not seen for 90 days are forgotten;
+- the server's own log is kept in memory, the last 2,000 lines;
+- what's left behind (a write cut short, copies of a file that couldn't be read) goes once a
+  day, keeping the newest copy of each file. **Clean up now** in Settings → Server → Storage
+  does it at once.
+
+Docker keeps what the server prints, too, and by default never trims it. The `docker run`
+line above caps it at three files of 10 MB. A container started without those options can be
+started again with them; its data is in the `klue-data` volume, so nothing is lost as long as
+the same `-v` is given:
+
+```sh
+docker rm -f klue-server
+docker run -d --name klue-server --restart unless-stopped \
+  --log-opt max-size=10m --log-opt max-file=3 \
+  -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:latest
+```
+
+Pulling a new image leaves the old one behind; `docker image prune -f` removes it.
+
+## The server's log
+
+`docker logs klue-server` shows what the server does: devices connecting, settings saved,
+refreshes and the lines that failed, alerts and where they went, reports sent, chats linked.
+Started with `--debug`, the app's console shows the same lines among its own, in time order,
+each with a cloud. The key, every secret in the vault (bot token, mail password, proxy
+password, webhook addresses) and anything shaped like a token or a password in an address are
+hidden before a line is printed or kept. The key's banner at start-up is the one exception: it's
+printed on its own, for `docker logs`, and never kept for the console.
 
 ## Branding
 
@@ -237,7 +313,8 @@ Everything the server sends says where it came from, with "Klue" linking to
 - Passwords on the server are sealed with XChaCha20-Poly1305 under the vault key. That
   protects copies and backups of the data file, not someone who controls the VPS: the server
   has to be able to read the passwords to sign in by itself.
-- Telegram, SMTP and webhook secrets are kept in the same vault.
+- Telegram, SMTP and webhook secrets are kept in the same vault, and never appear in the log
+  or in what the server says about a failing channel.
 - The server only makes requests to carriers, and to Telegram, mail servers and webhooks the
   user set up. It never contacts klue.wkar.im or anything else.
 
@@ -269,5 +346,5 @@ The app reads a `Snapshot` and redraws when a revision counter moves, local or n
 
 Other calls: verify and add a line, refresh, other lines on an account, import and export
 (used to copy everything up and down), the passwords of given lines, readings taken
-offline, server settings and secrets, the proxy test, test messages, a report, health, and
-erase.
+offline, server settings and secrets, the proxy test, test messages, a report, health,
+storage clean-up, the log (`GET /v1/logs?after=<line>`, for the console), and erase.

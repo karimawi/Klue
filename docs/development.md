@@ -45,6 +45,8 @@ cargo test -p klue-engine -p klue-server
 
 The app keeps its link to a server in `server.json` next to its data, the changes waiting for it in `server-queue.json`, and the data from before it connected in `klue.before-server.json`.
 
+Started with `--debug`, the app asks a connected server for its log every two seconds (`GET /v1/logs?after=<line>`) and puts the lines in its console by time, each with a cloud. The server hides its key and every vault secret before a line is printed or kept (`crates/klue-server/src/logs.rs`), and the app hides the key again on its side.
+
 ## Releasing
 
 1. Bump `version` in the root `Cargo.toml`.

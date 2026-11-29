@@ -2,6 +2,17 @@ Klue keeps the quota, balance and renewal date of your Egyptian telecom lines in
 
 This is a beta. If something looks off, please open an issue.
 
+## New in 0.7.0
+- Each Telegram chat, email destination and webhook has its own lines: it gets alerts for those lines and a daily report of those lines only, and a Telegram chat only sees and refreshes the lines shared with it
+- Email has destinations: the daily report and alerts can go to several addresses, each with its own lines and its own choice of alerts
+- A bundle can alert more than once: at 20% and again at 10%, say, or at 5 GB and at 1 GB. Each alert is sent once a cycle, and the dashboard marks each one on the meter. Alerts for all numbers in Settings can have extra shares too
+- A line whose last refresh failed has a caution sign on Home, in its tab and next to its name, saying what went wrong and when. Klue Server's pictures, reports and messages show it too
+- Settings → Server → Storage shows what the server keeps and the space left on its disk, with Clean up now. Pictures and reports are never kept, and anything left behind is cleaned up every day
+- The command that starts Klue Server now caps Docker's own log at 30 MB; docs/server.md shows how to cap it on a server started before
+- Started with --debug, Klue's console shows Klue Server's log among its own, each of its lines with a cloud. Keys, passwords, tokens and webhook addresses never appear in it
+- The lines picked for reports in 0.6 become each chat's, destination's and webhook's lines, so their alerts follow those lines too
+- Demo mode has a line that can't be refreshed, to show what that looks like
+
 ## New in 0.6.0
 - Klue Server: Klue in a Docker container on your own VPS. It checks your lines around the clock, even with your computer off, and every computer you use Klue on follows it with one key. Run it, paste its key into Settings → Server, and your lines, their history, Home tabs and alert settings move over. Nothing is deleted from your computer, and you can switch back at any time, bringing everything back or returning to how your computer was
 - With a server, the title bar shows a cloud. If the server can't be reached, Klue shows what it last sent, changes you make wait until it's back, and Refresh here signs in from your computer
