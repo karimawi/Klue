@@ -174,16 +174,25 @@ fn open_file(file: &Path) -> Result<(), String> {
 
 /// A fake update for "Check for updates" in demo mode.
 pub fn demo_release() -> klue_core::update::Release {
+    use klue_core::update::{Version, VersionNotes};
+    let now = chrono::Utc::now();
+    let mine = Version::parse(crate::about::VERSION).unwrap_or(Version { major: 0, minor: 0, patch: 0, pre: None });
+    let history = vec![
+        VersionNotes { version: Version { major: 9, minor: 9, patch: 0, pre: None }, published: Some(now), notes: "- Usage graphs for every bundle\n- The package speed on WE lines\n- Smoother scrolling".into() },
+        VersionNotes { version: Version { major: 9, minor: 8, patch: 0, pre: None }, published: Some(now - chrono::Duration::days(20)), notes: "- Widgets on your phone\n- Reports in Arabic".into() },
+        VersionNotes { version: mine, published: Some(now - chrono::Duration::days(41)), notes: "- What this version brought".into() },
+    ];
     klue_core::update::Release {
-        version: klue_core::update::Version { major: 9, minor: 9, patch: 0, pre: None },
+        version: Version { major: 9, minor: 9, patch: 0, pre: None },
         tag: "v9.9.0".into(),
         title: "Klue v9.9.0".into(),
-        notes: "## New\n- Usage graphs for every bundle\n- The package speed on WE lines\n## Fixed\n- Smoother scrolling".into(),
+        notes: String::new(),
         page: crate::about::REPO.to_string(),
-        published: Some(chrono::Utc::now()),
+        published: Some(now),
         prerelease: false,
         assets: Vec::new(),
         target: "main".into(),
+        history,
     }
 }
 

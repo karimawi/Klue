@@ -245,7 +245,8 @@ pub struct Usage {
     pub package_name_ar: Option<String>,
     #[serde(default)]
     pub balance_egp: Option<f64>,
-    /// Money owed, e.g. for a borrowed bundle. The next recharge pays it first.
+    /// Money owed, e.g. for a borrowed bundle, with VAT as the carrier states it. The next
+    /// recharge pays it first.
     #[serde(default)]
     pub owed_egp: Option<f64>,
     /// What the package costs each time it renews, without VAT, when the carrier says.
@@ -292,6 +293,12 @@ impl Usage {
             .collect()
     }
 
+    /// What's owed, if anything: with VAT as the carrier states it, or without it, the way
+    /// prices are.
+    pub fn owed(&self, vat_included: bool) -> Option<f64> {
+        self.owed_egp.filter(|o| *o > 0.0).map(|o| if vat_included { o } else { crate::format::without_vat(o) })
+    }
+
     /// What the balance needs topping up by for the package to renew, without VAT: anything
     /// owed, then the price beyond the balance. `None` when the price isn't known, and for
     /// postpaid lines, which are billed instead.
@@ -300,7 +307,7 @@ impl Usage {
             return None;
         }
         let price = self.renewal_egp.filter(|p| *p > 0.0)?;
-        let needed = price + self.owed_egp.unwrap_or(0.0) - self.balance_egp.unwrap_or(0.0);
+        let needed = price + self.owed(false).unwrap_or(0.0) - self.balance_egp.unwrap_or(0.0);
         Some((needed.max(0.0) * 100.0).round() / 100.0)
     }
 
@@ -415,8 +422,10 @@ mod tests {
             payments: None,
         };
         assert_eq!(usage(Some(395.0), Some(120.3), None, Some(PaymentKind::Prepaid)).recharge_needed(), Some(274.7));
-        // A borrowed bundle's debt goes first.
-        assert_eq!(usage(Some(70.0), Some(0.0), Some(79.8), None).recharge_needed(), Some(149.8));
+        // A borrowed bundle's debt goes first, its VAT taken off like the price's.
+        let borrowed = usage(Some(70.0), Some(0.0), Some(79.8), None);
+        assert_eq!(borrowed.recharge_needed(), Some(140.0));
+        assert_eq!((borrowed.owed(false), borrowed.owed(true)), (Some(70.0), Some(79.8)));
         assert_eq!(usage(Some(98.0), Some(120.0), None, None).recharge_needed(), Some(0.0));
         // No balance to speak of: the whole price.
         assert_eq!(usage(Some(660.0), None, None, None).recharge_needed(), Some(660.0));

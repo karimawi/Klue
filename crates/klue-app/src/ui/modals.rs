@@ -663,9 +663,15 @@ pub fn update_dialog<'a>(ctx: &Ctx<'a>) -> Option<El<'a>> {
     let release = state.release()?;
     let version = release.version.to_string();
     let mut body = column![ctx.muted(i18n::you_have(crate::about::VERSION, ctx.lang), 13.0)].spacing(12).align_x(ctx.start());
-    if !release.notes.trim().is_empty() {
-        body = body.push(column![label(ctx, s.whats_new), gap(6.0), notes(ctx, &release.notes)].align_x(ctx.start()));
+    // Each version since the one installed, newest first, with its own notes.
+    let mut versions = column![].spacing(8);
+    for v in &release.history {
+        versions = versions.push(version_notes(ctx, v));
     }
+    if release.history.is_empty() && !release.notes.trim().is_empty() {
+        versions = versions.push(notes(ctx, &release.notes));
+    }
+    body = body.push(column![label(ctx, s.whats_new), gap(6.0), versions].align_x(ctx.start()));
     let foot_status: El<'a> = match state {
         app::UpdateState::Downloading { got, total, .. } => {
             let fraction = total.map_or(0.35, |t| *got as f64 / t.max(1) as f64);
@@ -692,6 +698,30 @@ pub fn update_dialog<'a>(ctx: &Ctx<'a>) -> Option<El<'a>> {
     });
     let foot = ctx.row(foot).spacing(10).align_y(Alignment::Center);
     Some(dialog(ctx, 560.0, s.update_kicker.to_string(), i18n::update_available(&version, ctx.lang), Some(Message::UpdateLater), body.into(), foot.into()))
+}
+
+/// A version's notes, opened or closed from its heading; the installed one says so.
+fn version_notes<'a>(ctx: &Ctx<'a>, v: &klue_core::update::VersionNotes) -> El<'a> {
+    let p = ctx.p;
+    let s = ctx.s;
+    let version = v.version.to_string();
+    let open = ctx.app.notes_open.contains(&version);
+    let installed = klue_core::update::Version::parse(crate::about::VERSION).is_some_and(|mine| mine == v.version);
+    let chevron = if open { Icon::ChevronDown } else if ctx.rtl() { Icon::ChevronLeft } else { Icon::ChevronRight };
+    let mut head = vec![ctx.icon(chevron, 14.0, p.mu), ctx.bold(format!("Klue {version}"), 14.0).into()];
+    if let Some(at) = v.published {
+        head.push(ctx.muted(i18n::date_short(at, ctx.lang), 12.0).into());
+    }
+    if installed {
+        head.push(container(ctx.text(s.your_version, 11.0, Weight::Semibold, p.ac_tx)).padding([2, 8]).style(move |_| theme::fill(theme::fade(p.ac, 0.16), 9.0)).into());
+    }
+    head.push(super::fill_x());
+    let head = button(ctx.row(head).spacing(8).align_y(Alignment::Center)).padding([8, 10]).width(Length::Fill).style(theme::ghost(p.tx, p.sf, 10.0)).on_press(Message::UpdateNotes(version));
+    let mut col = column![head].spacing(4);
+    if open {
+        col = col.push(if v.notes.trim().is_empty() { container(ctx.muted("—", 13.0)).padding([4, 14]).into() } else { notes(ctx, &v.notes) });
+    }
+    col.into()
 }
 
 /// Minimal Markdown: bold headings, bulleted list items, plain text; up to 40 lines.

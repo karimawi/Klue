@@ -126,7 +126,8 @@ appear once a server is connected.
 Refresh interval and carrier order also move to the server, since the server is what
 refreshes. So does **Recharge amounts** (Settings → General): the recharge a line needs to
 renew is shown without VAT, as carriers price their packages, or with Egypt's 14% VAT, and
-the server's messages and reports follow it. A server older than 0.7 isn't sent it, since
+the server's messages and reports follow it. Amounts owed (a borrowed bundle) come from the
+carrier with VAT, so without VAT they're shown with it taken off. A server older than 0.7 isn't sent it, since
 it would refuse the change; once updated, a server skips any change it doesn't know rather
 than refusing the rest.
 

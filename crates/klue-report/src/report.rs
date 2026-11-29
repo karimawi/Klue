@@ -279,9 +279,8 @@ fn figures_strip(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
             let money = format::money(egp);
             svg.text(cols[3] + pad, y + 48.0, &money, strong, Align::Start);
             svg.text(cols[3] + pad + svg.width(&money, strong) + 4.0, y + 48.0, words::unit_name(klue_core::Unit::Egp, lang), font(8.5, 700, MUTED), Align::Start);
-            if let Some(owed) = usage.and_then(|u| u.owed_egp).filter(|o| *o > 0.0) {
-                let owes = if lang == Lang::Ar { format!("مستحق {}", format::money(owed)) } else { format!("{} owed", format::money(owed)) };
-                svg.text(cols[3] + pad, y + 66.0, &owes, font(8.5, 700, DANGER), Align::Start);
+            if let Some(owed) = usage.and_then(|u| u.owed(look.vat_included)) {
+                svg.text(cols[3] + pad, y + 66.0, &words::owed(owed, look.vat_included, true, lang), font(8.5, 700, DANGER), Align::Start);
             }
         }
         None => svg.text(cols[3] + pad, y + 48.0, "—", font(15.0, 800, MUTED), Align::Start),

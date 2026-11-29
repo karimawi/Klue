@@ -184,6 +184,15 @@ pub fn recharge(needed: f64, vat_included: bool, short: bool, lang: Lang) -> Str
     }
 }
 
+/// "70.00 EGP + VAT owed" without VAT, "79.80 EGP owed" with it. `short` leaves out the
+/// pounds, for the report's narrow columns.
+pub fn owed(amount: f64, vat_included: bool, short: bool, lang: Lang) -> String {
+    let m = klue_core::format::money(amount);
+    let egp = if short { String::new() } else { format!(" {}", pick(lang, "EGP", "جنيه")) };
+    let vat = if vat_included { "" } else { pick(lang, " + VAT", " + الضريبة") };
+    if ar(lang) { format!("مستحق {m}{egp}{vat}") } else { format!("{m}{egp}{vat} owed") }
+}
+
 /// What went wrong the last time a line was checked, in a few words.
 pub fn problem(e: &FetchError, lang: Lang) -> &'static str {
     match e {

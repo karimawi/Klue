@@ -515,6 +515,14 @@ fn finish<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
             }
         }
     }
+    // A WE line with another number than the account signed in to is read through that
+    // account's access to it.
+    let other_number = |line: LineType, u: &Usage| carriers::line_number(w.carrier, line, &sign_in, u).is_ok_and(|n| n != sign_in);
+    let through = w.carrier == Carrier::We && (own != sign_in || matches!(&w.others, Others::Found(list) if list.iter().any(|(line, u, _)| other_number(*line, u))));
+    if through {
+        let note = ctx.row(vec![ctx.icon(Icon::Info, 14.0, p.mu), ctx.muted(i18n::we_access_adding(ctx.lang), 12.0).line_height(1.45).width(Length::Fill).into()]).spacing(8).align_y(Alignment::Start);
+        body = body.push(note);
+    }
     body.into()
 }
 

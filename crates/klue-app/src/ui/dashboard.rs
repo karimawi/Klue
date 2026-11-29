@@ -44,7 +44,7 @@ pub fn view<'a>(ctx: &Ctx<'a>, account: &'a Account) -> El<'a> {
             page = page
                 .push(overview(ctx, account, usage))
                 .push(hline(p.dv, 2.0))
-                .push(money_and_line(ctx, usage))
+                .push(money_and_line(ctx, account, usage))
                 .push(hline(p.dv, 2.0))
                 .push(usage_graph(ctx, account, usage))
                 .push(bundles(ctx, account, usage))
@@ -109,7 +109,8 @@ fn state_notice<'a>(ctx: &Ctx<'a>, account: &'a Account, usage: &'a Usage) -> Op
     let bundle = usage.bundles.iter().filter(|b| b.state != BundleState::Active).max_by_key(|b| b.state == BundleState::Frozen)?;
     let is_main = usage.main_for(account.main_bundle.as_deref()).is_some_and(|m| m.key == bundle.key);
     let what = usage.package_in(ctx.lang).filter(|_| is_main).unwrap_or_else(|| bundle.name_in(ctx.lang)).to_string();
-    let (title, body) = i18n::state_notice(bundle.state, account.carrier, &what, usage.owed_egp, bundle.settle_by, ctx.lang)?;
+    let vat = ctx.app.snap.data.settings.vat_included;
+    let (title, body) = i18n::state_notice(bundle.state, account.carrier, &what, usage.owed(vat), vat, bundle.settle_by, ctx.lang)?;
     Some(notice(ctx, Icon::Clock, state_color(ctx, bundle.state), title, body))
 }
 
@@ -361,7 +362,7 @@ fn foot<'a>(ctx: &Ctx<'a>, lead: El<'a>, text: String, change: Message) -> El<'a
 }
 
 /// Balance and what the carrier says about the line.
-fn money_and_line<'a>(ctx: &Ctx<'a>, usage: &'a Usage) -> El<'a> {
+fn money_and_line<'a>(ctx: &Ctx<'a>, account: &'a Account, usage: &'a Usage) -> El<'a> {
     let p = ctx.p;
     let s = ctx.s;
     let figure: El<'a> = match usage.balance_egp {
@@ -373,13 +374,14 @@ fn money_and_line<'a>(ctx: &Ctx<'a>, usage: &'a Usage) -> El<'a> {
         None => ctx.num("—", 34.0, Weight::ExtraBold, p.mu).into(),
     };
     let mut balance = column![ctx.row(vec![ctx.icon(Icon::Wallet, 14.0, p.mu), ctx.caps(s.balance).into()]).spacing(6), figure].spacing(8).align_x(ctx.start());
-    if let Some(owed) = usage.owed_egp.filter(|o| *o > 0.0) {
-        let owed = column![ctx.text(i18n::owed(owed, ctx.lang), 13.5, Weight::Semibold, p.danger), ctx.muted(s.owed_note, 12.0)];
+    let vat = ctx.app.snap.data.settings.vat_included;
+    if let Some(owed) = usage.owed(vat) {
+        let owed = column![ctx.text(i18n::owed(owed, vat, ctx.lang), 13.5, Weight::Semibold, p.danger), ctx.muted(s.owed_note, 12.0)];
         balance = balance.push(owed.spacing(1).align_x(ctx.start()));
     }
     // What renewing takes, whenever the package's price is known.
     if let Some(needed) = usage.recharge_needed() {
-        balance = balance.push(ctx.muted(i18n::recharge_to_renew(needed, ctx.app.snap.data.settings.vat_included, ctx.lang), 12.5));
+        balance = balance.push(ctx.muted(i18n::recharge_to_renew(needed, vat, ctx.lang), 12.5));
     }
 
     let info = &usage.info;
@@ -409,6 +411,8 @@ fn money_and_line<'a>(ctx: &Ctx<'a>, usage: &'a Usage) -> El<'a> {
     if pairs.is_empty() {
         details = details.push(ctx.muted("—", 13.5));
     }
+    // A WE landline or mobile line is read through a home internet line's access to it.
+    let through = account.login.as_deref().filter(|l| account.carrier == klue_core::Carrier::We && account.line != klue_core::LineType::Landline && *l != account.number);
     for chunk in pairs.chunks(2) {
         let cells: Vec<El<'a>> = chunk
             .iter()
@@ -421,6 +425,10 @@ fn money_and_line<'a>(ctx: &Ctx<'a>, usage: &'a Usage) -> El<'a> {
             .chain((chunk.len() < 2).then(|| Space::new().width(Length::FillPortion(1)).into()))
             .collect();
         details = details.push(ctx.row(cells).spacing(16));
+    }
+    if let Some(internet) = through {
+        let note = ctx.row(vec![ctx.icon(Icon::Info, 14.0, p.mu), ctx.muted(i18n::we_access(internet, ctx.lang), 12.0).line_height(1.45).width(Length::Fill).into()]).spacing(8).align_y(Alignment::Start);
+        details = details.push(gap(4.0)).push(note);
     }
 
     let left = container(balance).padding(ctx.pad(20.0, 28.0, 20.0, 0.0)).width(Length::FillPortion(100));

@@ -50,9 +50,10 @@ Started with `--debug`, the app asks a connected server for its log every two se
 ## Releasing
 
 1. Bump `version` in the root `Cargo.toml`.
-2. Push a `vX.Y.Z` tag, or run **Actions → Release → Run workflow**.
+2. Replace the `## New in X.Y.Z` section of `packaging/RELEASE_NOTES.md` with the new version's changes, and only those.
+3. Push a `vX.Y.Z` tag, or run **Actions → Release → Run workflow**.
 
-The workflow builds Windows, macOS and Linux packages and publishes them as a pre-release, or leaves a draft with the build logs if something fails. The release body is `packaging/RELEASE_NOTES.md`; the app's update dialog shows it up to the first HTML comment. The updater only offers releases built from `main`.
+The workflow builds Windows, macOS and Linux packages and publishes them as a pre-release, or leaves a draft with the build logs if something fails. The release body is `packaging/RELEASE_NOTES.md`. The app's update dialog lists every version from the new one down to the one installed, each with the `## New in X.Y.Z` section of its own release (releases up to 0.7 repeated earlier versions' sections; only the matching one is shown), and nothing after the first HTML comment. So each release lists only its own changes. The updater only offers releases built from `main`.
 
 ## iced notes
 

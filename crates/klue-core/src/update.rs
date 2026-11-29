@@ -119,6 +119,33 @@ pub struct Release {
     pub assets: Vec<Asset>,
     /// Commit (or branch) it was built from.
     pub target: String,
+    /// Each version's own notes, this one's first, down to the version installed.
+    pub history: Vec<VersionNotes>,
+}
+
+/// What a version brought, for the update dialog.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VersionNotes {
+    pub version: Version,
+    pub published: Option<DateTime<Utc>>,
+    /// Markdown, without the version's heading.
+    pub notes: String,
+}
+
+/// A release's own notes. Releases up to 0.7 listed every earlier version's too, each under
+/// "## New in 0.6.0"; the section for its own version is the one kept. Without one, it's
+/// the text before the first HTML comment, which ends what the app shows.
+pub fn own_notes(body: &str, version: &Version) -> String {
+    let shown: Vec<&str> = body.lines().take_while(|l| !l.trim_start().starts_with("<!--")).collect();
+    let heading = |l: &str| -> Option<Version> {
+        let rest = l.trim().strip_prefix("## ")?.trim();
+        let rest = rest.strip_prefix("New in ").or_else(|| rest.strip_prefix("new in "))?;
+        Version::parse(rest.trim())
+    };
+    match shown.iter().position(|l| heading(l).as_ref() == Some(version)) {
+        Some(at) => shown[at + 1..].iter().take_while(|l| !l.trim_start().starts_with("## ")).copied().collect::<Vec<_>>().join("\n").trim().to_string(),
+        None => shown.join("\n").trim().to_string(),
+    }
 }
 
 impl Release {
@@ -156,6 +183,7 @@ pub(crate) fn parse_releases(v: &Value) -> Vec<Release> {
                 target: j::text(&r["target_commitish"]).unwrap_or_default(),
                 assets,
                 tag,
+                history: Vec::new(),
             })
         })
         .collect()
@@ -189,9 +217,10 @@ async fn get_json(client: &wreq::Client, url: &str) -> Result<Value, FetchError>
 pub async fn newer_than(current: &Version) -> Result<Option<Release>, FetchError> {
     let client = http::plain_client(Duration::from_secs(30))?;
     let list = get_json(&client, &format!("{API}/releases?per_page=30")).await?;
-    let mut candidates: Vec<Release> = parse_releases(&list).into_iter().filter(|r| r.version > *current).collect();
+    let all = parse_releases(&list);
+    let mut candidates: Vec<Release> = all.iter().filter(|r| r.version > *current).cloned().collect();
     candidates.sort_by(|a, b| b.version.cmp(&a.version));
-    for release in candidates {
+    for mut release in candidates {
         let on_main = if release.target == BRANCH {
             true
         } else if is_commit(&release.target) {
@@ -200,11 +229,24 @@ pub async fn newer_than(current: &Version) -> Result<Option<Release>, FetchError
             false
         };
         if on_main {
+            release.history = history(&all, &release.version, current);
             return Ok(Some(release));
         }
         tracing::debug!("release {} isn't from {BRANCH}", release.tag);
     }
     Ok(None)
+}
+
+/// The notes of every version from `newest` down to `current`, newest first.
+pub(crate) fn history(all: &[Release], newest: &Version, current: &Version) -> Vec<VersionNotes> {
+    let mut list: Vec<VersionNotes> = all
+        .iter()
+        .filter(|r| r.version <= *newest && r.version >= *current)
+        .map(|r| VersionNotes { version: r.version.clone(), published: r.published, notes: own_notes(&r.notes, &r.version) })
+        .collect();
+    list.sort_by(|a, b| b.version.cmp(&a.version));
+    list.dedup_by(|a, b| a.version == b.version);
+    list
 }
 
 /// Downloads `asset` into `dir`, reporting (bytes so far, total).
@@ -260,6 +302,39 @@ mod tests {
         assert_eq!(v("0.3.0-beta.1").to_string(), "0.3.0-beta.1");
         assert_eq!(Version::parse("latest"), None);
         assert_eq!(Version::parse("1.2.3.4"), None);
+    }
+
+    #[test]
+    fn each_version_keeps_only_its_own_notes() {
+        let cumulative = "Klue keeps the quota of your lines.\n\nThis is a beta.\n\n## New in 0.6.0\n- Klue Server\n- A Telegram bot\n\n## New in 0.5.0\n- Home\n\n<!-- The app's update dialog stops here. -->\n\n## Downloads\n| a | b |";
+        assert_eq!(own_notes(cumulative, &v("0.6.0")), "- Klue Server\n- A Telegram bot");
+        assert_eq!(own_notes(cumulative, &v("0.5.0")), "- Home");
+        // Without a heading of its own: what's before the comment.
+        assert_eq!(own_notes("## What's new\n- A fix\n<!-- end -->\nmore", &v("0.3.0")), "## What's new\n- A fix");
+    }
+
+    #[test]
+    fn the_history_goes_from_the_new_version_down_to_the_installed_one() {
+        let release = |version: &str, body: &str| Release {
+            version: v(version),
+            tag: format!("v{version}"),
+            title: String::new(),
+            notes: body.into(),
+            page: String::new(),
+            published: None,
+            prerelease: false,
+            assets: Vec::new(),
+            target: BRANCH.into(),
+            history: Vec::new(),
+        };
+        let all = vec![
+            release("0.7.0", "## New in 0.7.0\n- C"),
+            release("0.6.0", "## New in 0.6.0\n- B\n## New in 0.5.0\n- A"),
+            release("0.5.0", "## New in 0.5.0\n- A"),
+            release("0.4.1", "## New in 0.4.1\n- Z"),
+        ];
+        let got: Vec<(String, String)> = history(&all, &v("0.7.0"), &v("0.5.0")).into_iter().map(|n| (n.version.to_string(), n.notes)).collect();
+        assert_eq!(got, [("0.7.0".to_string(), "- C".to_string()), ("0.6.0".into(), "- B".into()), ("0.5.0".into(), "- A".into())]);
     }
 
     #[test]
