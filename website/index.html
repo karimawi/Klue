@@ -42,7 +42,7 @@
 <section class="hero">
   <div class="wrap">
     <div class="hero-copy">
-      <span class="eyebrow"><span class="dot"></span>Free &amp; open source · <span data-version>v0.6.0 beta</span></span>
+      <span class="eyebrow"><span class="dot"></span>Free &amp; open source · <span data-version>v0.7.0 beta</span></span>
       <h1>Know before it <mark>runs out.</mark></h1>
       <p class="lede">Klue keeps the quota, balance and renewal date of your WE, Vodafone and Orange lines in one window, draws what you use, and warns you before anything runs dry.</p>
       <div class="hero-actions">
@@ -103,7 +103,7 @@
       <article class="card span-3 reveal">
         <div class="icon"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></div>
         <h3>Alerts that land</h3>
-        <p>Low-quota warnings and renewal reminders, with sound. If your laptop was asleep, they're waiting when it wakes.</p>
+        <p>Low-quota warnings at as many points as you like, and renewal reminders, with sound. If your laptop was asleep, they're waiting when it wakes.</p>
         <div class="notifs">
           <div class="notif"><img src="assets/klue.svg" alt="" width="30" height="30"><div><b>WE · Home internet</b><span>Only 10 GB left on Super 140</span></div><time>now</time></div>
           <div class="notif"><img src="assets/klue.svg" alt="" width="30" height="30"><div><b>Vodafone · Mom</b><span>Flex 70 renews tomorrow</span></div><time>9:00</time></div>
@@ -160,7 +160,7 @@
         <p>New versions show up on launch with what's changed, and install in one click.</p>
         <div class="update">
           <img src="assets/klue.svg" alt="" width="30" height="30">
-          <div><b>Klue 0.6.0 is available</b><span>Klue Server, a Telegram bot and daily reports</span></div>
+          <div><b>Klue 0.7.0 is available</b><span>Lines for each chat and address, and alerts at more than one point</span></div>
           <em>Install</em>
         </div>
       </article>
@@ -239,7 +239,7 @@
 <section id="roadmap" class="dark-section">
   <div class="wrap">
     <div class="section-head reveal">
-      <span class="kicker">New in 0.6</span>
+      <span class="kicker">Klue Server</span>
       <h2>Klue, around the clock.</h2>
       <p>Klue Server is a Docker container you run on your own VPS. It checks your lines 24/7, even with your computer off, and every computer you use Klue on follows it with one key. You can switch back to a single computer at any time.</p>
     </div>
@@ -250,7 +250,8 @@
         <h3>Runs on any VPS</h3>
         <p>One container, your server, no domain needed. Paste its key into Settings → Server and your lines move over, with nothing deleted from your computer.</p>
         <pre class="terminal"><span class="p">$</span> docker run -d --name klue-server -p 8443:8443 \
-    -v klue-data:/data ghcr.io/karimawi/klue-server
+    --log-opt max-size=10m -v klue-data:/data \
+    ghcr.io/karimawi/klue-server
 <span class="p">$</span> docker logs klue-server
 <span class="ok">✓</span> Klue Server is running
   Key: <span class="p">klue://203.0.113.7:8443#…</span></pre>
@@ -259,7 +260,7 @@
         <span class="soon-tag new">New</span>
         <div class="icon"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></div>
         <h3>A Telegram bot</h3>
-        <p>Your alerts in your chats, and your lines, their usage graphs and the PDF report whenever you ask.</p>
+        <p>Your alerts in your chats, each chat with the lines you share with it, and those lines, their usage graphs and the PDF report whenever you ask.</p>
         <div class="chat">
           <span class="bubble me">/home</span>
           <span class="bubble bot"><b>Home internet</b> 62.4 GB left · renews Sat 12 Dec</span>
@@ -270,7 +271,7 @@
         <span class="soon-tag new">New</span>
         <div class="icon"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg></div>
         <h3>Reports, email and webhooks</h3>
-        <p>A daily report with a table of every line and a PDF of their graphs, by email. Alerts and reports to Discord, Slack, Google Chat, Teams, ntfy or any URL, sent by Klue.</p>
+        <p>A daily report with a table of your lines and a PDF of their graphs, by email to as many people as you like, each with their own lines. Alerts and reports to Discord, Slack, Google Chat, Teams, ntfy or any URL, sent by Klue.</p>
         <div class="dests">
           <span>Email</span><span>Discord</span><span>Slack</span><span>Google Chat</span><span>Teams</span><span>ntfy</span><span>Any URL</span>
         </div>
@@ -343,7 +344,7 @@
       <img src="assets/klue.svg" alt="" width="72" height="72">
       <div>
         <h2>Get Klue.</h2>
-        <p>Free for Windows, macOS and Linux · <span data-version>v0.6.0 beta</span></p>
+        <p>Free for Windows, macOS and Linux · <span data-version>v0.7.0 beta</span></p>
       </div>
     </div>
     <div class="downloads reveal">

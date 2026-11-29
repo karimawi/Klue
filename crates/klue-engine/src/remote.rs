@@ -61,17 +61,21 @@ pub struct SharedSettings {
     pub refresh: RefreshEvery,
     pub carrier_order: Vec<Carrier>,
     pub alerts: AlertDefaults,
+    /// Recharge amounts with VAT; the server's messages and reports follow it too.
+    #[serde(default)]
+    pub vat_included: bool,
 }
 
 impl SharedSettings {
     pub fn of(s: &Settings) -> Self {
-        Self { refresh: s.refresh, carrier_order: s.carrier_order.clone(), alerts: s.alerts }
+        Self { refresh: s.refresh, carrier_order: s.carrier_order.clone(), alerts: s.alerts.clone(), vat_included: s.vat_included }
     }
 
     pub fn apply_to(&self, s: &mut Settings) {
         s.refresh = self.refresh;
         s.carrier_order = self.carrier_order.clone();
-        s.alerts = self.alerts;
+        s.alerts = self.alerts.clone();
+        s.vat_included = self.vat_included;
     }
 }
 
@@ -246,6 +250,62 @@ pub struct Health {
     /// The time zone daily reports go by (`Africa/Cairo`).
     #[serde(default)]
     pub time_zone: Option<String>,
+    #[serde(default)]
+    pub storage: Option<Storage>,
+    /// The machine's CPU and memory, when the server can read them.
+    #[serde(default)]
+    pub host: Option<Host>,
+}
+
+/// The whole machine the server runs on, the VPS, as its container sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Host {
+    /// Share of all the cores in use over the last few seconds, 0 to 100. `None` until it's
+    /// been measured.
+    pub cpu: Option<f32>,
+    pub cores: u32,
+    pub ram_used: u64,
+    pub ram_total: u64,
+}
+
+/// What the server keeps in its data folder, in bytes. Pictures and reports are made when
+/// they're needed and never kept, and history thins out as it ages, so this stays small.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Storage {
+    /// The lines and their history.
+    pub lines: u64,
+    /// Settings, the key and certificate, the vault, the devices.
+    pub settings: u64,
+    /// Left behind: unfinished writes, and copies of files that couldn't be read.
+    pub leftovers: u64,
+    pub disk_total: Option<u64>,
+}
+
+/// What Clean up did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Cleaned {
+    pub freed: u64,
+}
+
+/// A line of the server's own log, for the app's debug console. The key, the vault's
+/// contents and anything that looks like a token are hidden before it's kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogLine {
+    pub seq: u64,
+    pub at: DateTime<Utc>,
+    /// "INFO", "WARN"...
+    pub level: String,
+    pub target: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct LogPage {
+    pub lines: Vec<LogLine>,
+    /// Where to ask from next time.
+    pub next: u64,
 }
 
 impl Health {
@@ -378,14 +438,58 @@ pub struct ProxyTest {
     pub error: Option<String>,
 }
 
+/// The lines a chat, an email destination or a webhook gets: every line, new ones too
+/// (`None`), or the ones picked. Alerts and reports only ever cover these.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Lines(pub Option<Vec<String>>);
+
+impl Lines {
+    pub fn covers(&self, id: &str) -> bool {
+        self.0.as_ref().is_none_or(|ids| ids.iter().any(|i| i == id))
+    }
+
+    pub fn all(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// Every line, or back to picking (none picked yet).
+    pub fn toggle_all(&mut self) {
+        self.0 = match self.0 {
+            None => Some(Vec::new()),
+            Some(_) => None,
+        };
+    }
+
+    pub fn toggle(&mut self, id: &str) {
+        let ids = self.0.get_or_insert_with(Vec::new);
+        match ids.iter().position(|i| i == id) {
+            Some(at) => {
+                ids.remove(at);
+            }
+            None => ids.push(id.to_string()),
+        }
+    }
+
+    /// The lines covered, archived ones left out, in the order given.
+    pub fn pick<'a>(&self, accounts: &'a [Account]) -> Vec<&'a Account> {
+        accounts.iter().filter(|a| !a.archived && self.covers(&a.id)).collect()
+    }
+
+    /// Forgets lines that aren't there any more.
+    pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        if let Some(ids) = &mut self.0 {
+            ids.retain(|id| keep(id));
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TelegramSettings {
     /// The bot's @name, once the token is checked.
     pub bot: Option<String>,
     pub chats: Vec<TelegramChat>,
-    pub alerts: AlertKinds,
-    pub daily_report: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -393,6 +497,13 @@ pub struct TelegramChat {
     pub id: i64,
     /// The person's or group's name, as Telegram gives it.
     pub name: String,
+    /// What the chat sees and hears about: the bot's answers, alerts and reports.
+    #[serde(default)]
+    pub lines: Lines,
+    #[serde(default)]
+    pub alerts: AlertKinds,
+    #[serde(default)]
+    pub daily_report: bool,
 }
 
 /// A link that, opened in Telegram, links that chat to the bot.
@@ -424,15 +535,30 @@ pub struct EmailSettings {
     pub username: String,
     /// "Klue <klue@example.com>".
     pub from: String,
-    pub to: Vec<String>,
-    pub alerts: AlertKinds,
-    pub daily_report: bool,
+    /// Who gets what: each with its own addresses and lines.
+    pub destinations: Vec<EmailDestination>,
 }
 
 impl Default for EmailSettings {
     fn default() -> Self {
-        Self { enabled: false, host: String::new(), port: 465, security: SmtpSecurity::Tls, username: String::new(), from: String::new(), to: Vec::new(), alerts: AlertKinds::default(), daily_report: true }
+        Self { enabled: false, host: String::new(), port: 465, security: SmtpSecurity::Tls, username: String::new(), from: String::new(), destinations: Vec::new() }
     }
+}
+
+/// Addresses that get the same lines' alerts and reports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmailDestination {
+    pub id: String,
+    /// What Settings calls it, "Family"; without one it shows the addresses.
+    #[serde(default)]
+    pub name: String,
+    pub to: Vec<String>,
+    #[serde(default)]
+    pub lines: Lines,
+    #[serde(default)]
+    pub alerts: AlertKinds,
+    #[serde(default)]
+    pub daily_report: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -460,13 +586,14 @@ pub struct Webhook {
     pub alerts: AlertKinds,
     #[serde(default)]
     pub daily_report: bool,
+    #[serde(default)]
+    pub lines: Lines,
 }
 
+/// How reports are made. Which lines they cover is each destination's own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReportSettings {
-    /// The lines in reports, by id; `None` is every line, new ones too.
-    pub lines: Option<Vec<String>>,
     pub period: ReportPeriod,
     /// When the daily report goes out, "21:30", in the server's time zone.
     pub daily_at: String,
@@ -474,7 +601,7 @@ pub struct ReportSettings {
 
 impl Default for ReportSettings {
     fn default() -> Self {
-        Self { lines: None, period: ReportPeriod::Cycle, daily_at: "21:30".into() }
+        Self { period: ReportPeriod::Cycle, daily_at: "21:30".into() }
     }
 }
 

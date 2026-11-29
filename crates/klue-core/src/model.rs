@@ -245,9 +245,13 @@ pub struct Usage {
     pub package_name_ar: Option<String>,
     #[serde(default)]
     pub balance_egp: Option<f64>,
-    /// Money owed, e.g. for a borrowed bundle. The next recharge pays it first.
+    /// Money owed, e.g. for a borrowed bundle, with VAT as the carrier states it. The next
+    /// recharge pays it first.
     #[serde(default)]
     pub owed_egp: Option<f64>,
+    /// What the package costs each time it renews, without VAT, when the carrier says.
+    #[serde(default)]
+    pub renewal_egp: Option<f64>,
     /// In display order: the first is the main quota.
     pub bundles: Vec<Bundle>,
     pub subscribed_at: Option<DateTime<Utc>>,
@@ -287,6 +291,24 @@ impl Usage {
         main.into_iter()
             .chain(self.bundles.iter().filter(|b| main.is_none_or(|m| !std::ptr::eq(*b, m))))
             .collect()
+    }
+
+    /// What's owed, if anything: with VAT as the carrier states it, or without it, the way
+    /// prices are.
+    pub fn owed(&self, vat_included: bool) -> Option<f64> {
+        self.owed_egp.filter(|o| *o > 0.0).map(|o| if vat_included { o } else { crate::format::without_vat(o) })
+    }
+
+    /// What the balance needs topping up by for the package to renew, without VAT: anything
+    /// owed, then the price beyond the balance. `None` when the price isn't known, and for
+    /// postpaid lines, which are billed instead.
+    pub fn recharge_needed(&self) -> Option<f64> {
+        if self.info.payment == Some(PaymentKind::Postpaid) {
+            return None;
+        }
+        let price = self.renewal_egp.filter(|p| *p > 0.0)?;
+        let needed = price + self.owed(false).unwrap_or(0.0) - self.balance_egp.unwrap_or(0.0);
+        Some((needed.max(0.0) * 100.0).round() / 100.0)
     }
 
     /// Start of the billing cycle, or a month before renewal if the carrier doesn't say.
@@ -368,6 +390,7 @@ mod tests {
             package_name_ar: None,
             balance_egp: None,
             owed_egp: None,
+            renewal_egp: None,
             bundles: vec![bundle("data", Unit::Mb, 4748.0, 992.0), bundle("minutes", Unit::Minutes, 500.0, 120.0)],
             subscribed_at: None,
             renews_at: None,
@@ -380,6 +403,34 @@ mod tests {
         assert_eq!(usage.main_for(Some("gone")).unwrap().name, "data");
         let order: Vec<_> = usage.ordered(Some("minutes")).iter().map(|b| b.name.as_str()).collect();
         assert_eq!(order, ["minutes", "data"]);
+    }
+
+    #[test]
+    fn the_recharge_needed_pays_what_is_owed_then_tops_up_to_the_price() {
+        let usage = |price: Option<f64>, balance: Option<f64>, owed: Option<f64>, payment: Option<PaymentKind>| Usage {
+            owner_name: None,
+            package_name: None,
+            package_name_ar: None,
+            balance_egp: balance,
+            owed_egp: owed,
+            renewal_egp: price,
+            bundles: Vec::new(),
+            subscribed_at: None,
+            renews_at: None,
+            fetched_at: Utc::now(),
+            info: LineInfo { payment, ..LineInfo::default() },
+            payments: None,
+        };
+        assert_eq!(usage(Some(395.0), Some(120.3), None, Some(PaymentKind::Prepaid)).recharge_needed(), Some(274.7));
+        // A borrowed bundle's debt goes first, its VAT taken off like the price's.
+        let borrowed = usage(Some(70.0), Some(0.0), Some(79.8), None);
+        assert_eq!(borrowed.recharge_needed(), Some(140.0));
+        assert_eq!((borrowed.owed(false), borrowed.owed(true)), (Some(70.0), Some(79.8)));
+        assert_eq!(usage(Some(98.0), Some(120.0), None, None).recharge_needed(), Some(0.0));
+        // No balance to speak of: the whole price.
+        assert_eq!(usage(Some(660.0), None, None, None).recharge_needed(), Some(660.0));
+        assert_eq!(usage(None, Some(10.0), None, None).recharge_needed(), None);
+        assert_eq!(usage(Some(40.0), Some(0.0), None, Some(PaymentKind::Postpaid)).recharge_needed(), None, "billed, not recharged");
     }
 
     #[test]

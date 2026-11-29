@@ -22,6 +22,7 @@ use klue_engine::{
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, mpsc, watch};
+use tracing::Instrument;
 
 use super::{
     Link, QUEUE_FILE,
@@ -125,6 +126,10 @@ impl Server {
     pub fn start(self: &Arc<Self>, engine: Arc<Engine>) {
         let server = self.clone();
         RUNTIME.spawn(async move { run(server, engine).await });
+        if crate::console::enabled() {
+            let server = self.clone();
+            RUNTIME.spawn(async move { follow_log(server).await }.instrument(tracing::info_span!(crate::console::QUIET)));
+        }
     }
 
     pub fn stop(&self) {
@@ -215,7 +220,13 @@ impl Server {
                 return Ok(());
             };
             match &next {
-                Pending::Ops { ops } => self.client.ops(ops).await?,
+                Pending::Ops { ops } => {
+                    // A server from before 0.7 refuses a batch with a change it doesn't know.
+                    let ops: Vec<Op> = ops.iter().filter(|op| self.understands(op)).cloned().collect();
+                    if !ops.is_empty() {
+                        self.client.ops(&ops).await?;
+                    }
+                }
                 Pending::Lines { ids } => {
                     let typed = self.typed.lock().map(|t| t.clone()).unwrap_or_default();
                     let copy = engine.copy_of(ids, &typed);
@@ -242,6 +253,20 @@ impl Server {
                 q.pop_front();
                 self.save_queue(&q);
             }
+        }
+    }
+
+    /// Whether the server knows `op`. Changes added in later versions are listed here.
+    fn understands(&self, op: &Op) -> bool {
+        let at_least = |min: [u64; 3]| {
+            self.status().health.is_none_or(|h| {
+                let v: Vec<u64> = h.version.split(['.', '-']).take(3).filter_map(|n| n.parse().ok()).collect();
+                v.as_slice() >= min.as_slice()
+            })
+        };
+        match op {
+            Op::SetVat { .. } => at_least([0, 7, 0]),
+            _ => true,
         }
     }
 
@@ -398,6 +423,43 @@ async fn run(server: Arc<Server>, engine: Arc<Engine>) {
         wait = (wait * 2).min(Duration::from_secs(60));
     }
     tracing::info!("stopped following Klue Server");
+}
+
+/// Puts the server's own log in the debug console, every two seconds while connected.
+async fn follow_log(server: Arc<Server>) {
+    let mut stop = server.stop.subscribe();
+    let mut every = tokio::time::interval(Duration::from_secs(2));
+    every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut after = 0;
+    loop {
+        tokio::select! {
+            _ = every.tick() => {}
+            _ = stop.changed() => break,
+        }
+        if !server.online() {
+            continue;
+        }
+        match server.client.logs(after).await {
+            Ok(Some(page)) => {
+                after = page.next;
+                let lines = page
+                    .lines
+                    .into_iter()
+                    .map(|l| crate::console::Line {
+                        at: l.at.with_timezone(&chrono::Local),
+                        level: l.level.parse().unwrap_or(tracing::Level::INFO),
+                        target: l.target,
+                        text: l.text,
+                        server: true,
+                    })
+                    .collect();
+                crate::console::push_server(lines);
+            }
+            // A server from before 0.7 keeps its log to itself.
+            Ok(None) => break,
+            Err(_) => {}
+        }
+    }
 }
 
 /// One connection, for as long as it lasts. Ends with why it ended.

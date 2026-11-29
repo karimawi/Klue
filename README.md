@@ -35,14 +35,14 @@
 
 ## Features
 
-- **Every line at a glance.** What's left, the package and its speed, the balance, the renewal date and the payment history, for each of your numbers.
+- **Every line at a glance.** What's left, the package and its speed, the balance and what to recharge before the package renews (without VAT, or with it if you prefer), the renewal date and the payment history, for each of your numbers.
 - **Home.** The lines you pick, from any carrier, as cards on one page, in tabs of your own. A line can have a card for each bundle you want to watch.
 - **Usage graphs.** What was left after every refresh and what you used per day or per hour, with averages and the day you'll run out.
-- **Alerts that land.** Low-quota and renewal notifications with sound, per number or for all of them, even ones that came due while Klue was closed.
+- **Alerts that land.** Low-quota and renewal notifications with sound, per number or for all of them, at as many points as you like (20% and again at 10%, say), even ones that came due while Klue was closed. A line that couldn't be refreshed gets a caution sign saying why.
 - **Arabic and English.** A fully mirrored right-to-left layout, using the carriers' own Arabic names.
 - **Light, Dark and Match.** Match dresses the app in each carrier's colours.
 - **Stays out of the way.** A tray quick view of every number, launch at startup, built-in updates.
-- **Klue Server.** Run Klue on your own VPS in Docker and it checks your lines around the clock, even with your computer off. It sends alerts and a daily report through a Telegram bot, email and webhooks (Discord, Slack, Google Chat, Teams, ntfy), and keeps every computer you use Klue on in step. Set up from the app with one key; switch back any time.
+- **Klue Server.** Run Klue on your own VPS in Docker and it checks your lines around the clock, even with your computer off. It sends alerts and a daily report through a Telegram bot, email and webhooks (Discord, Slack, Google Chat, Teams, ntfy), each chat, address and webhook with the lines you give it, and keeps every computer you use Klue on in step. Set up from the app with one key; switch back any time.
 - **Private.** Passwords stay in your system's credential store. Klue talks to your carrier and nothing else (apart from GitHub, to check for updates). Klue Server runs on your own machine and only contacts the carriers and the channels you set up.
 
 ## Supported lines
@@ -62,6 +62,7 @@ On a VPS with Docker:
 
 ```sh
 docker run -d --name klue-server --restart unless-stopped \
+  --log-opt max-size=10m --log-opt max-file=3 \
   -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:latest
 docker logs klue-server
 ```

@@ -156,6 +156,13 @@ impl<'a> Ctx<'a> {
         .into()
     }
 
+    /// A caution sign for a line whose last refresh failed, with what went wrong and when.
+    pub fn caution(&self, account: &klue_core::store::Account, size: f32) -> Option<El<'a>> {
+        let error = account.last_error.as_ref()?;
+        let sign = container(self.icon(Icon::Warning, size, self.p.danger)).padding(2);
+        Some(self.tip_long(sign, i18n::caution(error, account.last_attempt, self.clock, self.lang)))
+    }
+
     /// A tooltip with a sentence or two, wrapped.
     pub fn tip_long(&self, content: impl Into<El<'a>>, label: String) -> El<'a> {
         let p = self.p;

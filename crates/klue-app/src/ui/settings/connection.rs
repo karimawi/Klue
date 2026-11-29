@@ -28,7 +28,9 @@ use crate::{
     ui::{Ctx, El, gap, hline},
 };
 
-pub const RUN: &str = "docker run -d --name klue-server --restart unless-stopped -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:latest";
+pub const RUN: &str = "docker run -d --name klue-server --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:latest";
+/// Where Storage's "cap it" link goes.
+const STORAGE_DOCS: &str = "https://github.com/karimawi/Klue/blob/main/docs/server.md#storage";
 pub const LOGS: &str = "docker logs klue-server";
 pub const START: &str = "docker start klue-server";
 
@@ -166,6 +168,22 @@ pub fn update_connected(f: &mut SettingsForm, msg: Msg, engine: &Arc<Engine>) ->
     };
     match msg {
         Msg::TryNow => current.try_now(),
+        Msg::CleanUp => {
+            f.remote.cleaning = true;
+            f.remote.cleaned = None;
+            return super::call(|c| async move { c.clean_storage().await }, Msg::CleanedUp);
+        }
+        Msg::CleanedUp(result) => {
+            f.remote.cleaning = false;
+            f.remote.cleaned = Some(result.map(|c| c.freed));
+            // The figures change: ask again.
+            let server = current.clone();
+            server::RUNTIME.spawn(async move {
+                if let Ok(health) = server.client.health().await {
+                    server.set_health(health);
+                }
+            });
+        }
         Msg::NewKey(text) => f.remote.new_key = text.trim().to_string(),
         Msg::UseKey => {
             if let Some(key) = Key::parse(&f.remote.new_key) {
@@ -380,6 +398,9 @@ fn connected<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, current: &server::Server) -
     if let Some(h) = health.as_ref().filter(|_| status.online) {
         page = page.push(state_of(ctx, h));
         page = page.push(devices(ctx, h));
+        if let Some(s) = &h.storage {
+            page = page.push(storage(ctx, f, h, s));
+        }
     }
     if status.online
         && let Some(draft) = &f.remote.draft
@@ -452,6 +473,18 @@ fn state_of<'a>(ctx: &Ctx<'a>, h: &Health) -> El<'a> {
     let last = h.last_refresh.map_or_else(|| w.never.to_string(), |t| i18n::moment(t, ctx.clock, ctx.lang));
     let fact = |label: &str, value: String| -> El<'a> { column![ctx.muted(label.to_string(), 12.0), ctx.semi(value, 13.5)].spacing(2).width(Length::FillPortion(1)).align_x(ctx.start()).into() };
     rows.push(container(ctx.row(vec![fact(w.uptime, up), fact(w.last_refresh, last)]).spacing(12).align_y(Alignment::Start)).padding([10, 0]).into());
+    // The whole machine, not only Klue Server.
+    if let Some(host) = &h.host {
+        // A tenth of a percent shows a quiet machine is being measured, not stuck at 0.
+        let share = |p: f32| if p < 10.0 { format!("{p:.1}%") } else { format!("{p:.0}%") };
+        let cpu = match host.cpu {
+            Some(p) if host.cores > 0 => format!("{} · {}", share(p), words::cores(host.cores, ctx.lang)),
+            Some(p) => share(p),
+            None => w.measuring.to_string(),
+        };
+        let memory = words::part_of(host.ram_used, host.ram_total, ctx.lang);
+        rows.push(container(ctx.row(vec![fact(w.cpu, cpu), fact(w.memory, memory)]).spacing(12).align_y(Alignment::Start)).padding([10, 0]).into());
+    }
     group(ctx, w.health, rows)
 }
 
@@ -485,6 +518,38 @@ fn devices<'a>(ctx: &Ctx<'a>, h: &Health) -> El<'a> {
         );
     }
     group(ctx, w.devices, rows)
+}
+
+/// What the server keeps, and Clean up.
+fn storage<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, h: &Health, s: &klue_engine::remote::Storage) -> El<'a> {
+    let w = words(ctx.lang);
+    let fact = |label: &str, value: String| -> El<'a> { column![ctx.muted(label.to_string(), 12.0), ctx.semi(value, 13.5)].spacing(2).width(Length::FillPortion(1)).align_x(ctx.start()).into() };
+    let mut facts = vec![fact(w.storage_lines, words::size(s.lines, ctx.lang)), fact(w.storage_settings, words::size(s.settings, ctx.lang)), fact(w.storage_leftovers, words::size(s.leftovers, ctx.lang))];
+    if let Some(free) = h.disk_free {
+        facts.push(fact(w.storage_free, words::free_of(free, s.disk_total, ctx.lang)));
+    }
+    let result: El<'a> = match &f.remote.cleaned {
+        _ if f.remote.cleaning => ctx.muted(w.cleaning, 12.5).into(),
+        Some(Ok(0)) => outcome(ctx, true, w.nothing_to_clean.into()),
+        Some(Ok(freed)) => outcome(ctx, true, words::cleaned(*freed, ctx.lang)),
+        Some(Err(e)) => outcome(ctx, false, server::describe(e, ctx.lang)),
+        None => iced::widget::Space::new().into(),
+    };
+    let clean = ctx
+        .row(vec![container(result).width(Length::Fill).align_x(ctx.start()).into(), ctx.outline(w.clean_up, (!f.remote.cleaning).then(|| wrap(Msg::CleanUp))).into()])
+        .spacing(12)
+        .align_y(Alignment::Center);
+    let docker = column![ctx.muted(w.docker_log_note, 12.0).line_height(1.45), ctx.link(w.docker_log_how, Message::OpenUrl(STORAGE_DOCS))].spacing(4).align_x(ctx.start());
+    group(
+        ctx,
+        w.storage,
+        vec![
+            container(ctx.row(facts).spacing(12).align_y(Alignment::Start)).padding([10, 0]).into(),
+            container(ctx.muted(w.storage_note, 12.0).line_height(1.45)).padding(iced::Padding::ZERO.bottom(10)).into(),
+            container(clean).padding([10, 0]).into(),
+            container(docker).padding([10, 0]).into(),
+        ],
+    )
 }
 
 /// The carrier proxy, with Test.

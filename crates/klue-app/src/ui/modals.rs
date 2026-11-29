@@ -11,7 +11,7 @@ use iced::{
 use klue_engine::Op;
 use klue_core::{
     Carrier, FetchError, Unit, format,
-    store::{AlertPrefs, BundleAlert, Lang, LeadUnit, RefreshEvery, ThresholdMode},
+    store::{AlertPrefs, BundleAlert, Lang, LeadUnit, RefreshEvery, Threshold, ThresholdMode},
 };
 
 use super::{Ctx, El, gap, hline, window::field};
@@ -28,6 +28,8 @@ pub const RENAME_INPUT: &str = "rename-nickname";
 /// The scrolling body of every dialog.
 const BODY: &str = "dialog-body";
 pub const CAPTCHA_INPUT: &str = "captcha-input";
+/// Alerts a bundle can have.
+pub(super) const MAX_THRESHOLDS: usize = 5;
 
 pub enum Modal {
     None,
@@ -58,8 +60,8 @@ pub struct RenameForm {
 pub struct AlertsForm {
     id: String,
     draft: AlertPrefs,
-    /// Text in each threshold field, by bundle key.
-    values: BTreeMap<String, String>,
+    /// Text in each threshold field, by bundle key, in the order of the bundle's thresholds.
+    values: BTreeMap<String, Vec<String>>,
     lead: String,
 }
 
@@ -80,8 +82,11 @@ pub enum Msg {
     RemoveArchived(String),
 
     AlertEnabled(String),
-    AlertValue(String, String),
-    AlertMode(String, ThresholdMode),
+    /// A bundle's threshold, by its place among the bundle's thresholds.
+    AlertValue(String, usize, String),
+    AlertMode(String, usize, ThresholdMode),
+    AlertAdd(String),
+    AlertRemove(String, usize),
     ReminderEnabled,
     ReminderValue(String),
     ReminderUnit(LeadUnit),
@@ -110,7 +115,7 @@ impl Modal {
                             draft.bundles.entry(b.key.clone()).or_insert_with(|| BundleAlert::default_for(b, main_key.as_deref() == Some(b.key.as_str())));
                         }
                     }
-                    let values = draft.bundles.iter().map(|(k, v)| (k.clone(), format::amount_short(v.value, Unit::Gb))).collect();
+                    let values = draft.bundles.iter().map(|(k, v)| (k.clone(), v.thresholds().iter().map(|t| format::amount_short(t.value, Unit::Gb)).collect())).collect();
                     let lead = draft.renewal.value.to_string();
                     Modal::Alerts(AlertsForm { id, draft, values, lead })
                 }
@@ -183,18 +188,49 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
                 a.enabled = !a.enabled;
             }
         }
-        (Modal::Alerts(f), Msg::AlertValue(key, text)) => {
+        (Modal::Alerts(f), Msg::AlertValue(key, i, text)) => {
             let text: String = text.chars().filter(|c| c.is_ascii_digit() || *c == '.').take(7).collect();
             if let Ok(n) = text.parse::<f64>()
                 && let Some(a) = f.draft.bundles.get_mut(&key)
+                && let Some(t) = a.get(i)
             {
-                a.value = n.max(0.0);
+                a.set(i, Threshold { value: n.max(0.0), ..t });
             }
-            f.values.insert(key, text);
+            if let Some(slot) = f.values.entry(key).or_default().get_mut(i) {
+                *slot = text;
+            }
         }
-        (Modal::Alerts(f), Msg::AlertMode(key, mode)) => {
-            if let Some(a) = f.draft.bundles.get_mut(&key) {
-                a.mode = mode;
+        (Modal::Alerts(f), Msg::AlertMode(key, i, mode)) => {
+            if let Some(a) = f.draft.bundles.get_mut(&key)
+                && let Some(t) = a.get(i)
+            {
+                a.set(i, Threshold { mode, ..t });
+            }
+        }
+        (Modal::Alerts(f), Msg::AlertAdd(key)) => {
+            if let Some(a) = f.draft.bundles.get_mut(&key)
+                && a.more.len() + 1 < MAX_THRESHOLDS
+            {
+                // Half of the last one, in the same unit; easy to change.
+                let last = a.thresholds().last().copied().unwrap_or(Threshold { value: a.value, mode: a.mode });
+                let half = last.value / 2.0;
+                let value = if half >= 2.0 { half.round() } else { (half * 10.0).round() / 10.0 };
+                a.more.push(Threshold { value, mode: last.mode });
+                a.enabled = true;
+                f.values.entry(key).or_default().push(format::amount_short(value, Unit::Gb));
+            }
+        }
+        (Modal::Alerts(f), Msg::AlertRemove(key, i)) => {
+            if i > 0
+                && let Some(a) = f.draft.bundles.get_mut(&key)
+                && i <= a.more.len()
+            {
+                a.more.remove(i - 1);
+                if let Some(texts) = f.values.get_mut(&key)
+                    && i < texts.len()
+                {
+                    texts.remove(i);
+                }
             }
         }
         (Modal::Alerts(f), Msg::ReminderEnabled) => f.draft.renewal.enabled = !f.draft.renewal.enabled,
@@ -404,6 +440,18 @@ pub(super) fn number_field<'a>(ctx: &Ctx<'a>, value: &str, on_input: impl Fn(Str
         .into()
 }
 
+/// A small square button at the end of a threshold's row: add another, or remove this one.
+pub(super) fn side_button<'a>(ctx: &Ctx<'a>, icon: Icon, label: &'a str, press: Option<Message>) -> El<'a> {
+    let p = ctx.p;
+    let b = button(container(ctx.icon(icon, 14.0, if press.is_some() { p.tx } else { theme::fade(p.tx, 0.3) })).center(Length::Fill))
+        .width(28)
+        .height(28)
+        .padding(0)
+        .style(theme::ghost(p.tx, p.sf, 8.0))
+        .on_press_maybe(press);
+    ctx.tip(b, label)
+}
+
 fn alerts<'a>(ctx: &Ctx<'a>, f: &'a AlertsForm, account: &'a klue_core::store::Account) -> El<'a> {
     let p = ctx.p;
     let s = ctx.s;
@@ -412,9 +460,10 @@ fn alerts<'a>(ctx: &Ctx<'a>, f: &'a AlertsForm, account: &'a klue_core::store::A
     let small = |value: &str, on_input: Box<dyn Fn(String) -> Message + 'a>, width: f32, dim: bool| number_field(ctx, value, on_input, width, dim);
 
     let mut quota = column![ctx.caps(s.quota_alerts), gap(6.0), hline(p.dv, 2.0)].align_x(ctx.start());
+    let side = |icon: Icon, label: &'a str, press: Option<Message>| side_button(ctx, icon, label, press);
     for bundle in usage.ordered(account.main_bundle.as_deref()) {
         let key = bundle.key.clone();
-        let alert = f.draft.bundles.get(&key).copied().unwrap_or_else(|| BundleAlert::default_for(bundle, false));
+        let alert = f.draft.bundles.get(&key).cloned().unwrap_or_else(|| BundleAlert::default_for(bundle, false));
         let unit_name = i18n::unit_name(bundle.unit, ctx.lang);
         let sub = format!(
             "{} · {} / {} {}",
@@ -423,30 +472,39 @@ fn alerts<'a>(ctx: &Ctx<'a>, f: &'a AlertsForm, account: &'a klue_core::store::A
             format::amount_short(bundle.total, bundle.unit),
             unit_name
         );
-        let value = f.values.get(&key).cloned().unwrap_or_default();
-        let k = key.clone();
-        let field = small(&value, Box::new(move |t| Message::Modal(Msg::AlertValue(k.clone(), t))), 64.0, !alert.enabled);
-        let modes: El<'a> = if matches!(bundle.unit, Unit::Gb | Unit::Mb) {
-            ctx.segmented(
-                vec![
-                    (unit_name.to_string(), alert.mode == ThresholdMode::Amount, Some(Message::Modal(Msg::AlertMode(key.clone(), ThresholdMode::Amount)))),
-                    ("%".to_string(), alert.mode == ThresholdMode::Percent, Some(Message::Modal(Msg::AlertMode(key.clone(), ThresholdMode::Percent)))),
-                ],
-                32.0,
-                12.5,
-            )
-        } else {
-            ctx.segmented(vec![(unit_name.to_string(), true, None)], 32.0, 12.5)
-        };
-        let row_el = ctx
-            .row(vec![
-                container(ctx.toggle(alert.enabled, Message::Modal(Msg::AlertEnabled(key.clone())))).width(40).into(),
-                container(column![ctx.semi(bundle.name_in(ctx.lang).to_string(), 13.5), ctx.muted(sub, 11.5)].spacing(0).align_x(ctx.start())).width(Length::Fill).align_x(ctx.start()).into(),
-                field,
-                modes,
-            ])
-            .spacing(12);
-        quota = quota.push(container(row_el).padding([10, 0])).push(hline(p.dvs, 1.0));
+        let texts = f.values.get(&key);
+        let thresholds = alert.thresholds();
+        let room = thresholds.len() < MAX_THRESHOLDS;
+        let mut rows = column![].spacing(6);
+        for (i, t) in thresholds.iter().enumerate() {
+            let value = texts.and_then(|v| v.get(i)).cloned().unwrap_or_default();
+            let k = key.clone();
+            let field = small(&value, Box::new(move |text| Message::Modal(Msg::AlertValue(k.clone(), i, text))), 64.0, !alert.enabled);
+            let modes: El<'a> = if matches!(bundle.unit, Unit::Gb | Unit::Mb) {
+                ctx.segmented(
+                    vec![
+                        (unit_name.to_string(), t.mode == ThresholdMode::Amount, Some(Message::Modal(Msg::AlertMode(key.clone(), i, ThresholdMode::Amount)))),
+                        ("%".to_string(), t.mode == ThresholdMode::Percent, Some(Message::Modal(Msg::AlertMode(key.clone(), i, ThresholdMode::Percent)))),
+                    ],
+                    32.0,
+                    12.5,
+                )
+            } else {
+                ctx.segmented(vec![(unit_name.to_string(), true, None)], 32.0, 12.5)
+            };
+            let (lead, name, end): (El<'a>, El<'a>, El<'a>) = if i == 0 {
+                (
+                    ctx.toggle(alert.enabled, Message::Modal(Msg::AlertEnabled(key.clone()))),
+                    column![ctx.semi(bundle.name_in(ctx.lang).to_string(), 13.5), ctx.muted(sub.clone(), 11.5)].spacing(0).align_x(ctx.start()).into(),
+                    side(Icon::Plus, s.add_alert, room.then(|| Message::Modal(Msg::AlertAdd(key.clone())))),
+                )
+            } else {
+                (Space::new().into(), ctx.muted(s.also_at, 12.5).into(), side(Icon::Close, s.remove_alert, Some(Message::Modal(Msg::AlertRemove(key.clone(), i)))))
+            };
+            let row_el = ctx.row(vec![container(lead).width(40).into(), container(name).width(Length::Fill).align_x(ctx.start()).into(), field, modes, end]).spacing(12);
+            rows = rows.push(row_el);
+        }
+        quota = quota.push(container(rows).padding([10, 0])).push(hline(p.dvs, 1.0));
     }
 
     let lead = small(&f.lead, Box::new(|t| Message::Modal(Msg::ReminderValue(t))), 52.0, !f.draft.renewal.enabled);
@@ -475,7 +533,7 @@ fn alerts<'a>(ctx: &Ctx<'a>, f: &'a AlertsForm, account: &'a klue_core::store::A
     let preview_body = account
         .main_bundle()
         .map(|b| {
-            let alert = f.draft.bundles.get(&b.key).copied().unwrap_or_else(|| BundleAlert::default_for(b, true));
+            let alert = f.draft.bundles.get(&b.key).cloned().unwrap_or_else(|| BundleAlert::default_for(b, true));
             let left = format!("{} {}", format::amount_short(alert.threshold(b), b.unit), i18n::unit_name(b.unit, ctx.lang));
             if ar { format!("متبقي {left} فقط من باقة {package}") } else { format!("Only {left} left on {package}") }
         })
@@ -605,9 +663,15 @@ pub fn update_dialog<'a>(ctx: &Ctx<'a>) -> Option<El<'a>> {
     let release = state.release()?;
     let version = release.version.to_string();
     let mut body = column![ctx.muted(i18n::you_have(crate::about::VERSION, ctx.lang), 13.0)].spacing(12).align_x(ctx.start());
-    if !release.notes.trim().is_empty() {
-        body = body.push(column![label(ctx, s.whats_new), gap(6.0), notes(ctx, &release.notes)].align_x(ctx.start()));
+    // Each version since the one installed, newest first, with its own notes.
+    let mut versions = column![].spacing(8);
+    for v in &release.history {
+        versions = versions.push(version_notes(ctx, v));
     }
+    if release.history.is_empty() && !release.notes.trim().is_empty() {
+        versions = versions.push(notes(ctx, &release.notes));
+    }
+    body = body.push(column![label(ctx, s.whats_new), gap(6.0), versions].align_x(ctx.start()));
     let foot_status: El<'a> = match state {
         app::UpdateState::Downloading { got, total, .. } => {
             let fraction = total.map_or(0.35, |t| *got as f64 / t.max(1) as f64);
@@ -634,6 +698,30 @@ pub fn update_dialog<'a>(ctx: &Ctx<'a>) -> Option<El<'a>> {
     });
     let foot = ctx.row(foot).spacing(10).align_y(Alignment::Center);
     Some(dialog(ctx, 560.0, s.update_kicker.to_string(), i18n::update_available(&version, ctx.lang), Some(Message::UpdateLater), body.into(), foot.into()))
+}
+
+/// A version's notes, opened or closed from its heading; the installed one says so.
+fn version_notes<'a>(ctx: &Ctx<'a>, v: &klue_core::update::VersionNotes) -> El<'a> {
+    let p = ctx.p;
+    let s = ctx.s;
+    let version = v.version.to_string();
+    let open = ctx.app.notes_open.contains(&version);
+    let installed = klue_core::update::Version::parse(crate::about::VERSION).is_some_and(|mine| mine == v.version);
+    let chevron = if open { Icon::ChevronDown } else if ctx.rtl() { Icon::ChevronLeft } else { Icon::ChevronRight };
+    let mut head = vec![ctx.icon(chevron, 14.0, p.mu), ctx.bold(format!("Klue {version}"), 14.0).into()];
+    if let Some(at) = v.published {
+        head.push(ctx.muted(i18n::date_short(at, ctx.lang), 12.0).into());
+    }
+    if installed {
+        head.push(container(ctx.text(s.your_version, 11.0, Weight::Semibold, p.ac_tx)).padding([2, 8]).style(move |_| theme::fill(theme::fade(p.ac, 0.16), 9.0)).into());
+    }
+    head.push(super::fill_x());
+    let head = button(ctx.row(head).spacing(8).align_y(Alignment::Center)).padding([8, 10]).width(Length::Fill).style(theme::ghost(p.tx, p.sf, 10.0)).on_press(Message::UpdateNotes(version));
+    let mut col = column![head].spacing(4);
+    if open {
+        col = col.push(if v.notes.trim().is_empty() { container(ctx.muted("—", 13.0)).padding([4, 14]).into() } else { notes(ctx, &v.notes) });
+    }
+    col.into()
 }
 
 /// Minimal Markdown: bold headings, bulleted list items, plain text; up to 40 lines.

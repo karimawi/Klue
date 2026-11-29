@@ -13,8 +13,11 @@
 mod api;
 mod channels;
 mod devices;
+mod host;
 mod identity;
+mod logs;
 mod state;
+mod storage;
 mod sync;
 mod vault;
 
@@ -23,13 +26,16 @@ use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Du
 use axum_server::{Handle, tls_rustls::RustlsConfig};
 use klue_core::store::Store;
 use klue_engine::{Engine, remote::PORT};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, Layer as _, layer::SubscriberExt as _, util::SubscriberInitExt as _};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    tracing_subscriber::fmt().with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,klue_server=info,klue_core=info"))).init();
+    // `docker logs` shows what RUST_LOG asks for; the consoles' copy has the details too.
+    let printed = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,klue_server=info,klue_core=info"));
+    let kept = EnvFilter::new("info,klue_server=debug,klue_engine=debug,klue_core=debug");
+    tracing_subscriber::registry().with(tracing_subscriber::fmt::layer().with_writer(logs::Stdout).with_filter(printed)).with(logs::Buffer.with_filter(kept)).init();
     let data_dir = PathBuf::from(std::env::var_os("KLUE_DATA").unwrap_or_else(|| "/data".into()));
     let port: u16 = std::env::var("KLUE_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(PORT);
     let demo = args.iter().any(|a| a == "--demo");
@@ -71,6 +77,7 @@ fn run(data_dir: PathBuf, port: u16, demo: bool) -> Result<(), String> {
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("can't use {}: {e}", data_dir.display()))?;
     let id = identity::certificate(&data_dir).map_err(|e| format!("can't make the certificate: {e}"))?;
     let secret = identity::secret(&data_dir).map_err(|e| format!("can't make the key: {e}"))?;
+    logs::hide(&secret);
     let vault = Arc::new(vault::Vault::open(&data_dir).map_err(|e| format!("can't open the vault: {e}"))?);
     // Demo mode keeps its made-up lines in memory only.
     let lines_dir = if demo { std::env::temp_dir().join("klue-server-demo") } else { data_dir.clone() };
@@ -86,6 +93,7 @@ fn run(data_dir: PathBuf, port: u16, demo: bool) -> Result<(), String> {
         tokio::spawn(state::follow(state.clone()));
         tokio::spawn(state::schedule(state.clone()));
         tokio::spawn(state::relay_captchas(state.clone()));
+        tokio::spawn(host::measure());
         channels::start(&state);
 
         let tls = RustlsConfig::from_pem(id.cert_pem.into_bytes(), id.key_pem.into_bytes()).await.map_err(|e| format!("bad certificate: {e}"))?;

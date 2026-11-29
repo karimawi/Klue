@@ -1,7 +1,8 @@
 # Klue Server. Built from the repository's root, since it shares crates with the app:
 #
 #   docker build -f crates/klue-server/Dockerfile -t klue-server .
-#   docker run -d --name klue-server --restart unless-stopped -p 8443:8443 -v klue-data:/data klue-server
+#   docker run -d --name klue-server --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 \
+#     -p 8443:8443 -v klue-data:/data klue-server
 #   docker logs klue-server
 #
 # TZ sets when the daily report goes out; Klue's carriers are Egyptian, so Cairo by default.

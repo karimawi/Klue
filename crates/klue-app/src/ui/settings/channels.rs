@@ -1,16 +1,16 @@
 //! Settings for what Klue Server sends: Telegram, email, webhooks, the PDF report, and
 //! where each kind of alert goes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use iced::{
     Alignment, Length, Task,
     widget::{button, column, container},
 };
 use klue_core::{Carrier, store::Lang};
-use klue_engine::remote::{AlertKinds, ReportPeriod, ServerSettings, SmtpSecurity, Webhook, WebhookKind, secret};
+use klue_engine::remote::{AlertKinds, EmailDestination, Lines, ReportPeriod, ServerSettings, SmtpSecurity, Webhook, WebhookKind, secret};
 
-use super::{Edit, Kind, Msg, OK, Remote, SettingsForm, Test, field, group, heading, input, line, outcome, switch, waiting, words, wrap};
+use super::{Edit, Kind, Msg, OK, Remote, SettingsForm, Target, Test, field, group, heading, input, line, outcome, switch, waiting, words, wrap};
 use crate::{
     app::Message,
     assets::Icon,
@@ -40,15 +40,17 @@ pub enum HookMsg {
     Cancel,
 }
 
-fn kinds_of(kinds: &mut AlertKinds, kind: Kind) {
-    match kind {
-        Kind::Quota => kinds.quota = !kinds.quota,
-        Kind::Renewal => kinds.renewal = !kinds.renewal,
+fn kinds_mut<'a>(d: &'a mut ServerSettings, target: &Target) -> Option<(&'a mut Lines, &'a mut AlertKinds, &'a mut bool)> {
+    match target {
+        Target::Chat(id) => d.telegram.chats.iter_mut().find(|c| c.id == *id).map(|c| (&mut c.lines, &mut c.alerts, &mut c.daily_report)),
+        Target::Mail(id) => d.email.destinations.iter_mut().find(|m| &m.id == id).map(|m| (&mut m.lines, &mut m.alerts, &mut m.daily_report)),
+        Target::Hook(id) => d.webhooks.iter_mut().find(|h| &h.id == id).map(|h| (&mut h.lines, &mut h.alerts, &mut h.daily_report)),
     }
 }
 
-/// Makes an edit on the draft. The email port and recipients are kept as typed.
-pub fn apply(d: &mut ServerSettings, port: &mut String, to: &mut String, cleared: &mut BTreeSet<String>, edit: Edit) {
+/// Makes an edit on the draft. The email port and each destination's addresses are kept as
+/// typed.
+pub fn apply(d: &mut ServerSettings, port: &mut String, to: &mut BTreeMap<String, String>, cleared: &mut BTreeSet<String>, edit: Edit) {
     match edit {
         Edit::Name(name) => d.name = name.chars().take(40).collect(),
         Edit::Lang(lang) => d.lang = lang,
@@ -67,9 +69,30 @@ pub fn apply(d: &mut ServerSettings, port: &mut String, to: &mut String, cleared
                 }
             }
         }
-        Edit::TelegramAlert(kind) => kinds_of(&mut d.telegram.alerts, kind),
-        Edit::TelegramDaily => d.telegram.daily_report = !d.telegram.daily_report,
         Edit::Unlink(id) => d.telegram.chats.retain(|c| c.id != id),
+        Edit::AllLines(target) => {
+            if let Some((lines, _, _)) = kinds_mut(d, &target) {
+                lines.toggle_all();
+            }
+        }
+        Edit::Line(target, id) => {
+            if let Some((lines, _, _)) = kinds_mut(d, &target) {
+                lines.toggle(&id);
+            }
+        }
+        Edit::Alert(target, kind) => {
+            if let Some((_, alerts, _)) = kinds_mut(d, &target) {
+                match kind {
+                    Kind::Quota => alerts.quota = !alerts.quota,
+                    Kind::Renewal => alerts.renewal = !alerts.renewal,
+                }
+            }
+        }
+        Edit::Daily(target) => {
+            if let Some((_, _, daily)) = kinds_mut(d, &target) {
+                *daily = !*daily;
+            }
+        }
         Edit::MailOn => d.email.enabled = !d.email.enabled,
         Edit::MailHost(host) => d.email.host = host.trim().to_string(),
         Edit::MailPort(text) => {
@@ -94,40 +117,30 @@ pub fn apply(d: &mut ServerSettings, port: &mut String, to: &mut String, cleared
         }
         Edit::MailUser(user) => d.email.username = user.trim().to_string(),
         Edit::MailFrom(from) => d.email.from = from.trim().to_string(),
-        Edit::MailTo(text) => {
-            d.email.to = text.split([',', ';', ' ']).map(str::trim).filter(|a| !a.is_empty()).map(String::from).collect();
-            *to = text;
+        Edit::MailAdd => {
+            let id = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
+            to.insert(id.clone(), String::new());
+            d.email.destinations.push(EmailDestination { id, name: String::new(), to: Vec::new(), lines: Lines::default(), alerts: AlertKinds::default(), daily_report: true });
         }
-        Edit::MailAlert(kind) => kinds_of(&mut d.email.alerts, kind),
-        Edit::MailDaily => d.email.daily_report = !d.email.daily_report,
-        Edit::HookAlert(id, kind) => {
-            if let Some(h) = d.webhooks.iter_mut().find(|h| h.id == id) {
-                kinds_of(&mut h.alerts, kind);
+        Edit::MailName(id, name) => {
+            if let Some(m) = d.email.destinations.iter_mut().find(|m| m.id == id) {
+                m.name = name.chars().take(40).collect();
             }
         }
-        Edit::HookDaily(id) => {
-            if let Some(h) = d.webhooks.iter_mut().find(|h| h.id == id) {
-                h.daily_report = !h.daily_report;
+        Edit::MailTo(id, text) => {
+            if let Some(m) = d.email.destinations.iter_mut().find(|m| m.id == id) {
+                m.to = text.split([',', ';', ' ']).map(str::trim).filter(|a| !a.is_empty()).map(String::from).collect();
             }
+            to.insert(id, text);
+        }
+        Edit::MailDelete(id) => {
+            d.email.destinations.retain(|m| m.id != id);
+            to.remove(&id);
         }
         Edit::HookDelete(id) => {
             d.webhooks.retain(|h| h.id != id);
             cleared.insert(secret::webhook_url(&id));
             cleared.insert(secret::webhook_signing(&id));
-        }
-        Edit::ReportAll => {
-            d.report.lines = match d.report.lines {
-                None => Some(Vec::new()),
-                Some(_) => None,
-            }
-        }
-        Edit::ReportLine(id) => {
-            let lines = d.report.lines.get_or_insert_with(Vec::new);
-            if let Some(i) = lines.iter().position(|l| *l == id) {
-                lines.remove(i);
-            } else {
-                lines.push(id);
-            }
         }
         Edit::ReportPeriod(period) => d.report.period = period,
         Edit::ReportTime(text) => d.report.daily_at = text.chars().filter(|c| c.is_ascii_digit() || *c == ':').take(5).collect(),
@@ -161,7 +174,7 @@ pub fn update_hook(remote: &mut Remote, msg: HookMsg) -> Task<Message> {
                 remote.secrets.insert(secret::webhook_signing(&id), hook.signing.trim().to_string());
             }
             if let Some(d) = &mut remote.draft {
-                d.webhooks.push(Webhook { id, name, kind, alerts: AlertKinds::default(), daily_report: true });
+                d.webhooks.push(Webhook { id, name, kind, alerts: AlertKinds::default(), daily_report: true, lines: Lines::default() });
             }
             remote.hook = NewHook::default();
             remote.just_saved = false;
@@ -196,16 +209,66 @@ fn test<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, channel: &str, ready: bool) -> E
     ctx.row(items).spacing(14).align_y(Alignment::Center).into()
 }
 
-/// The switches for what a channel sends.
-fn sends<'a>(ctx: &Ctx<'a>, kinds: AlertKinds, daily: bool, quota: Edit, renewal: Edit, report: Edit, daily_hint: Option<String>) -> Vec<El<'a>> {
+/// What a chat, an email destination or a webhook gets: its lines (with a picker that
+/// opens in place), and the switches for each kind of alert and the daily report.
+fn options<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, target: Target, lines: &'a Lines, alerts: AlertKinds, daily: bool) -> El<'a> {
     let w = words(ctx.lang);
-    let mut rows = vec![switch(ctx, w.low_quota, kinds.quota, wrap(Msg::Edit(quota))), switch(ctx, w.renewals, kinds.renewal, wrap(Msg::Edit(renewal)))];
-    let daily_switch = switch(ctx, w.daily_report, daily, wrap(Msg::Edit(report)));
-    rows.push(match daily_hint {
-        Some(hint) => column![daily_switch, container(ctx.muted(hint, 12.0)).padding(ctx.pad(0.0, 0.0, 8.0, 46.0))].align_x(ctx.start()).into(),
-        None => daily_switch,
-    });
-    rows
+    let data = &ctx.app.snap.data;
+    let total = data.accounts.iter().filter(|a| !a.archived).count();
+    let picked = data.accounts.iter().filter(|a| !a.archived && lines.covers(&a.id)).count();
+    let open = f.remote.open_lines.as_ref() == Some(&target);
+    let summary = ctx.row(vec![
+        ctx.icon(Icon::Mobile, 14.0, ctx.p.mu),
+        ctx.body(words::lines_summary(lines.all(), picked, total, ctx.lang), 13.0).into(),
+        ctx.link(if open { w.done_picking } else { w.change }, wrap(Msg::PickLines(target.clone()))).into(),
+    ]).spacing(8);
+    let mut items: Vec<El<'a>> = vec![summary.into()];
+    if open {
+        items.push(lines_picker(ctx, target.clone(), lines));
+    }
+    items.push(
+        ctx.row(vec![
+            switch(ctx, w.low_quota, alerts.quota, wrap(Msg::Edit(Edit::Alert(target.clone(), Kind::Quota)))),
+            switch(ctx, w.renewals, alerts.renewal, wrap(Msg::Edit(Edit::Alert(target.clone(), Kind::Renewal)))),
+            switch(ctx, w.daily_report, daily, wrap(Msg::Edit(Edit::Daily(target)))),
+        ])
+        .spacing(18)
+        .wrap()
+        .into(),
+    );
+    column(items).spacing(6).align_x(ctx.start()).into()
+}
+
+/// Every line, or the ones ticked.
+fn lines_picker<'a>(ctx: &Ctx<'a>, target: Target, lines: &'a Lines) -> El<'a> {
+    let p = ctx.p;
+    let w = words(ctx.lang);
+    let data = &ctx.app.snap.data;
+    let mut rows: Vec<El<'a>> = vec![switch(ctx, w.all_lines, lines.all(), wrap(Msg::Edit(Edit::AllLines(target.clone()))))];
+    if !lines.all() {
+        for account in data.carriers().into_iter().flat_map(|c| data.accounts_for(c)) {
+            let on = lines.covers(&account.id);
+            let what = format!("{} · {}", i18n::carrier_name(account.carrier, ctx.lang), account.pretty_number());
+            let check = container(if on { ctx.icon(Icon::Check, 13.0, p.on) } else { gap(0.0) })
+                .center(20)
+                .style(move |_| theme::outlined(if on { p.ac } else { iced::Color::TRANSPARENT }, if on { p.ac } else { p.dv }, 6.0));
+            rows.push(
+                button(ctx.row(vec![check.into(), column![ctx.semi(account.display_name(), 13.0), ctx.muted(what, 11.5)].spacing(1).width(Length::Fill).align_x(ctx.start()).into()]).spacing(12))
+                    .width(Length::Fill)
+                    .padding([6, 4])
+                    .style(theme::ghost(p.tx, p.sf, 8.0))
+                    .on_press(wrap(Msg::Edit(Edit::Line(target.clone(), account.id.clone()))))
+                    .into(),
+            );
+        }
+    }
+    container(column(rows).spacing(2)).padding(10).width(Length::Fill).style(move |_| theme::outlined(p.sf, p.dvs, 10.0)).into()
+}
+
+/// A chat, destination or webhook, in a box of its own.
+fn card<'a>(ctx: &Ctx<'a>, content: El<'a>) -> El<'a> {
+    let p = ctx.p;
+    container(content).padding(14).width(Length::Fill).style(move |_| theme::outlined(p.bg, p.dv, 12.0)).into()
 }
 
 /// A secret's field: shows that one is saved, with Remove.
@@ -252,18 +315,12 @@ pub fn telegram<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
         chats.push(container(ctx.muted(w.no_chats, 13.0)).padding([10, 0]).into());
     }
     for chat in &d.telegram.chats {
-        chats.push(
-            container(
-                ctx.row(vec![
-                    ctx.icon(Icon::Send, 16.0, p.ac_tx),
-                    container(ctx.semi(chat.name.clone(), 13.5)).width(Length::Fill).align_x(ctx.start()).into(),
-                    ctx.link(w.remove, wrap(Msg::Edit(Edit::Unlink(chat.id)))).into(),
-                ])
-                .spacing(10),
-            )
-            .padding([8, 0])
-            .into(),
-        );
+        let head = ctx.row(vec![
+            ctx.icon(Icon::Send, 16.0, p.ac_tx),
+            container(ctx.semi(chat.name.clone(), 14.0)).width(Length::Fill).align_x(ctx.start()).into(),
+            ctx.link(w.remove, wrap(Msg::Edit(Edit::Unlink(chat.id)))).into(),
+        ]).spacing(10);
+        chats.push(container(card(ctx, column![head, options(ctx, f, Target::Chat(chat.id), &chat.lines, chat.alerts, chat.daily_report)].spacing(10).into())).padding(crate::ui::pad4(10.0, 0.0, 0.0, 0.0)).into());
     }
     let link_button = ctx.outline(if f.remote.linking { w.checking } else { w.link_chat }, (bot.is_some() && !f.remote.linking).then(|| wrap(Msg::Link)));
     let mut linking = vec![link_button.into()];
@@ -294,24 +351,20 @@ pub fn telegram<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
         None => {}
     }
     page = page.push(group(ctx, w.chats, chats));
-
-    let mut what = sends(ctx, d.telegram.alerts, d.telegram.daily_report, Edit::TelegramAlert(Kind::Quota), Edit::TelegramAlert(Kind::Renewal), Edit::TelegramDaily, None);
-    what.push(container(test(ctx, f, "telegram", bot.is_some() && !d.telegram.chats.is_empty())).padding([12, 0]).into());
-    page.push(group(ctx, w.sends, what)).into()
+    page.push(test(ctx, f, "telegram", bot.is_some() && !d.telegram.chats.is_empty())).into()
 }
 
 // ---------------------------------------------------------------------------------------
 // Email
 
 pub fn email<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
+    let p = ctx.p;
     let w = words(ctx.lang);
     let mut page = column![heading(ctx, w.email, w.email_intro)].spacing(20).align_x(ctx.start());
     if let Some(wait) = waiting(ctx, f) {
         return page.push(wait).into();
     }
-    let Some(d) = &f.remote.draft else {
-        return page.into();
-    };
+    let Some(d) = &f.remote.draft else { return page.into() };
     let m = &d.email;
     page = page.push(line(ctx, w.send_email, None, ctx.toggle(m.enabled, wrap(Msg::Edit(Edit::MailOn)))));
     if !m.enabled {
@@ -327,33 +380,41 @@ pub fn email<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
     );
     let server_fields = column![
         ctx.row(vec![
-            container(field(ctx, w.smtp_host, input(ctx, "smtp.example.com", &m.host, |t| wrap(Msg::Edit(Edit::MailHost(t)))))).width(Length::FillPortion(3)).into(),
+            container(field(ctx, w.address, input(ctx, "smtp.example.com", &m.host, |t| wrap(Msg::Edit(Edit::MailHost(t)))))).width(Length::FillPortion(3)).into(),
             container(field(ctx, w.port, input(ctx, "465", &f.remote.port, |t| wrap(Msg::Edit(Edit::MailPort(t)))))).width(Length::FillPortion(1)).into(),
         ])
         .spacing(12)
         .align_y(Alignment::Start),
         column![super::super::modals::label(ctx, w.security), gap(6.0), security].align_x(ctx.start()),
-        ctx.row(vec![field(ctx, w.username, input(ctx, w.username, &m.username, |t| wrap(Msg::Edit(Edit::MailUser(t))))), secret_field(ctx, f, w.password, secret::SMTP_PASSWORD, w.password),])
+        ctx.row(vec![field(ctx, w.username, input(ctx, w.username, &m.username, |t| wrap(Msg::Edit(Edit::MailUser(t))))), secret_field(ctx, f, w.password, secret::SMTP_PASSWORD, w.password)])
             .spacing(12)
             .align_y(Alignment::Start),
+        field(ctx, w.from, input(ctx, "Klue <klue@example.com>", &m.from, |t| wrap(Msg::Edit(Edit::MailFrom(t))))),
     ]
     .spacing(12);
     page = page.push(group(ctx, w.mail_server, vec![container(server_fields).padding([12, 0]).into()]));
 
-    let addresses = column![
-        field(ctx, w.from, input(ctx, "klue@example.com", &m.from, |t| wrap(Msg::Edit(Edit::MailFrom(t))))),
-        field(ctx, w.to, input(ctx, "you@example.com", &f.remote.to, |t| wrap(Msg::Edit(Edit::MailTo(t))))),
-        ctx.muted(w.to_hint, 12.0),
-    ]
-    .spacing(12)
-    .align_x(ctx.start());
-    page = page.push(group(ctx, w.addresses, vec![container(addresses).padding([12, 0]).into()]));
-
+    // Who gets what.
     let at = f.remote.saved.as_ref().map_or_else(|| "21:30".into(), |s| s.report.daily_at.clone());
-    let mut what = sends(ctx, m.alerts, m.daily_report, Edit::MailAlert(Kind::Quota), Edit::MailAlert(Kind::Renewal), Edit::MailDaily, Some(words::email_daily(&at, ctx.lang)));
-    let ready = !m.host.is_empty() && !m.to.is_empty() && !m.from.is_empty();
-    what.push(container(test(ctx, f, "email", ready)).padding([12, 0]).into());
-    page.push(group(ctx, w.sends, what)).into()
+    let mut destinations: Vec<El<'a>> = vec![container(ctx.muted(words::email_daily(&at, ctx.lang), 12.5).line_height(1.45)).padding([10, 0]).into()];
+    if m.destinations.is_empty() {
+        destinations.push(container(ctx.muted(w.no_destinations, 13.0)).padding([4, 0]).into());
+    }
+    for dest in &m.destinations {
+        let id = dest.id.clone();
+        let typed = f.remote.to.get(&dest.id).map(String::as_str).unwrap_or_default();
+        let head = ctx.row(vec![
+            ctx.icon(Icon::Mail, 16.0, p.ac_tx),
+            container(input(ctx, w.destination_name, &dest.name, { let id = id.clone(); move |t| wrap(Msg::Edit(Edit::MailName(id.clone(), t))) })).width(Length::Fill).into(),
+            ctx.link(w.delete, wrap(Msg::Edit(Edit::MailDelete(id.clone())))).into(),
+        ]).spacing(10);
+        let addresses = column![input(ctx, "you@example.com, family@example.com", typed, { let id = id.clone(); move |t| wrap(Msg::Edit(Edit::MailTo(id.clone(), t))) }), ctx.muted(w.to_hint, 11.5)].spacing(4).align_x(ctx.start());
+        let ready = !m.host.is_empty() && !dest.to.is_empty();
+        let body = column![head, addresses, options(ctx, f, Target::Mail(id.clone()), &dest.lines, dest.alerts, dest.daily_report), test(ctx, f, &format!("email-{id}"), ready)].spacing(10).align_x(ctx.start());
+        destinations.push(container(card(ctx, body.into())).padding(crate::ui::pad4(10.0, 0.0, 0.0, 0.0)).into());
+    }
+    destinations.push(container(ctx.outline(w.add_destination, Some(wrap(Msg::Edit(Edit::MailAdd))))).padding(crate::ui::pad4(12.0, 0.0, 0.0, 0.0)).into());
+    page.push(group(ctx, w.destinations, destinations)).into()
 }
 
 // ---------------------------------------------------------------------------------------
@@ -380,17 +441,9 @@ pub fn webhooks<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
             column![ctx.semi(hook.name.clone(), 14.0), ctx.muted(kind_name(hook.kind, ctx.lang), 12.0)].spacing(1).width(Length::Fill).align_x(ctx.start()).into(),
             ctx.link(w.delete, wrap(Msg::Edit(Edit::HookDelete(hook.id.clone())))).into(),
         ]);
-        let toggles = ctx
-            .row(vec![
-                switch(ctx, w.low_quota, hook.alerts.quota, wrap(Msg::Edit(Edit::HookAlert(hook.id.clone(), Kind::Quota)))),
-                switch(ctx, w.renewals, hook.alerts.renewal, wrap(Msg::Edit(Edit::HookAlert(hook.id.clone(), Kind::Renewal)))),
-                switch(ctx, w.daily_report, hook.daily_report, wrap(Msg::Edit(Edit::HookDaily(hook.id.clone())))),
-            ])
-            .spacing(18)
-            .wrap();
-        let card = column![title.spacing(12), toggles, test(ctx, f, &format!("webhook-{}", hook.id), true)].spacing(10).align_x(ctx.start());
+        let body = column![title.spacing(12), options(ctx, f, Target::Hook(hook.id.clone()), &hook.lines, hook.alerts, hook.daily_report), test(ctx, f, &format!("webhook-{}", hook.id), true)].spacing(10).align_x(ctx.start());
         let _ = saved;
-        page = page.push(container(card).padding(14).width(Length::Fill).style(move |_| theme::outlined(p.bg, p.dv, 12.0)));
+        page = page.push(card(ctx, body.into()));
     }
 
     let h = &f.remote.hook;
@@ -438,27 +491,8 @@ pub fn reports<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
     };
     let r = &d.report;
 
-    // Lines.
-    let mut lines = vec![switch(ctx, w.all_lines, r.lines.is_none(), wrap(Msg::Edit(Edit::ReportAll)))];
-    if let Some(picked) = &r.lines {
-        let data = &ctx.app.snap.data;
-        for account in data.carriers().into_iter().flat_map(|c| data.accounts_for(c)) {
-            let on = picked.contains(&account.id);
-            let what = format!("{} · {}", i18n::carrier_name(account.carrier, ctx.lang), account.pretty_number());
-            let check = container(if on { ctx.icon(Icon::Check, 13.0, p.on) } else { gap(0.0) })
-                .center(20)
-                .style(move |_| theme::outlined(if on { p.ac } else { iced::Color::TRANSPARENT }, if on { p.ac } else { p.dv }, 6.0));
-            lines.push(
-                button(ctx.row(vec![check.into(), column![ctx.semi(account.display_name(), 13.5), ctx.muted(what, 12.0)].spacing(1).width(Length::Fill).align_x(ctx.start()).into()]).spacing(12))
-                    .width(Length::Fill)
-                    .padding([8, 4])
-                    .style(theme::ghost(p.tx, p.sf, 8.0))
-                    .on_press(wrap(Msg::Edit(Edit::ReportLine(account.id.clone()))))
-                    .into(),
-            );
-        }
-    }
-    page = page.push(group(ctx, w.report_lines, lines));
+    // Which lines each report covers is up to whoever gets it.
+    page = page.push(ctx.row(vec![ctx.icon(Icon::Info, 15.0, p.mu), ctx.muted(w.reports_own_lines, 12.5).line_height(1.45).into()]).spacing(10).align_y(Alignment::Start));
 
     let periods = ctx.segmented(
         [(ReportPeriod::Cycle, w.this_cycle), (ReportPeriod::Week, w.week), (ReportPeriod::Month, w.month)]
@@ -532,14 +566,19 @@ pub fn where_alerts_go<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
         .padding([8, 0])
         .into()
     };
-    if d.telegram.bot.is_some() || !d.telegram.chats.is_empty() {
-        rows.push(row_for(Icon::Send, w.telegram.into(), d.telegram.alerts, Edit::TelegramAlert(Kind::Quota), Edit::TelegramAlert(Kind::Renewal)));
+    for chat in &d.telegram.chats {
+        let name = format!("{} · {}", w.telegram, chat.name);
+        rows.push(row_for(Icon::Send, name, chat.alerts, Edit::Alert(Target::Chat(chat.id), Kind::Quota), Edit::Alert(Target::Chat(chat.id), Kind::Renewal)));
     }
     if d.email.enabled {
-        rows.push(row_for(Icon::Mail, w.email.into(), d.email.alerts, Edit::MailAlert(Kind::Quota), Edit::MailAlert(Kind::Renewal)));
+        for dest in &d.email.destinations {
+            let who = if dest.name.trim().is_empty() { dest.to.join(", ") } else { dest.name.clone() };
+            let name = format!("{} · {who}", w.email);
+            rows.push(row_for(Icon::Mail, name, dest.alerts, Edit::Alert(Target::Mail(dest.id.clone()), Kind::Quota), Edit::Alert(Target::Mail(dest.id.clone()), Kind::Renewal)));
+        }
     }
     for hook in &d.webhooks {
-        rows.push(row_for(Icon::Webhook, hook.name.clone(), hook.alerts, Edit::HookAlert(hook.id.clone(), Kind::Quota), Edit::HookAlert(hook.id.clone(), Kind::Renewal)));
+        rows.push(row_for(Icon::Webhook, hook.name.clone(), hook.alerts, Edit::Alert(Target::Hook(hook.id.clone()), Kind::Quota), Edit::Alert(Target::Hook(hook.id.clone()), Kind::Renewal)));
     }
     rows.push(container(ctx.row(vec![ctx.icon(Icon::Monitor, 16.0, p.mu), ctx.muted(w.desktop_always, 12.5).into()]).spacing(10)).padding([10, 0]).into());
     let _ = hline;

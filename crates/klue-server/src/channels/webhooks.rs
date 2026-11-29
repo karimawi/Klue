@@ -74,6 +74,12 @@ fn account_json(account: &Account, look: &Look) -> Value {
         "renews_at": account.usage.as_ref().and_then(|u| u.renews_at),
         "balance_egp": account.usage.as_ref().and_then(|u| u.balance_egp),
         "checked_at": account.updated_at(),
+        // What renewing takes beyond the balance, without and with VAT, when the price is known.
+        "recharge_needed_egp": account.usage.as_ref().and_then(|u| u.recharge_needed()),
+        "recharge_needed_with_vat_egp": account.usage.as_ref().and_then(|u| u.recharge_needed()).map(klue_core::format::with_vat),
+        // Set when the last refresh failed: why, and when it was tried.
+        "problem": account.last_error.as_ref().map(|e| words::problem(e, Lang::En)),
+        "tried_at": account.last_error.as_ref().and(account.last_attempt),
     })
 }
 
@@ -111,9 +117,12 @@ pub fn report_content(lines: &[Account], look: &Look) -> Content {
             let f = text::facts(a, look);
             let name = format!("{} · {}", f.carrier_name, f.name);
             let mut value = match &f.main {
-                Some(m) => format!("{} {} {} ({:.0}%){}", m.left, words::pick(lang, "of", "من"), m.total, m.pct, if m.low { " ⚠️" } else { "" }),
+                Some(m) => format!("{} {} {} ({:.0}%){}", m.left, words::pick(lang, "of", "من"), m.total, m.pct, if m.low { format!(" {}", text::LOW) } else { String::new() }),
                 None => "—".into(),
             };
+            if let Some(problem) = &f.problem {
+                value.push_str(&format!("\n{} {problem}", text::FAILED));
+            }
             if let Some((_, when)) = &f.renews {
                 value.push_str(&format!("\n{} {when}", words::pick(lang, "Renews", "يتجدد")));
             }
@@ -329,7 +338,8 @@ pub async fn send(state: &Arc<State>, hook: &Webhook, content: &Content, pdf: Op
             request.body(bytes).send().await
         }
     }
-    .map_err(|e| e.to_string())?;
+    // The address is a secret of its own, so errors leave it out.
+    .map_err(|e| e.without_uri().to_string())?;
     let status = response.status();
     if status.is_success() {
         Ok(())
@@ -346,14 +356,14 @@ mod tests {
     use super::*;
 
     fn look(lang: Lang) -> Look {
-        Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()) }
+        Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()), vat_included: false }
     }
 
     #[test]
     fn each_service_gets_its_format_with_klues_name() {
         let data = klue_engine::demo::data();
         let account = &data.accounts[1];
-        let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle: account.main_bundle().unwrap().clone(), threshold: 5.0 };
+        let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle: account.main_bundle().unwrap().clone(), threshold: 5.0, at: None };
         let c = alert_content(account, &event, &look(Lang::En));
         let d = discord(&c);
         assert_eq!(d["username"], "Klue");

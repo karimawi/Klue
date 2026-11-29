@@ -103,6 +103,8 @@ pub struct Settings {
     pub skipped_update: Option<String>,
     /// The version whose disclaimer was accepted.
     pub accepted_disclaimer: Option<String>,
+    /// Recharge amounts with VAT (what's paid at the counter) instead of the carriers' prices.
+    pub vat_included: bool,
 }
 
 impl Default for Settings {
@@ -118,13 +120,14 @@ impl Default for Settings {
             alerts: AlertDefaults::default(),
             skipped_update: None,
             accepted_disclaimer: None,
+            vat_included: false,
         }
     }
 }
 
 /// Alert settings applied to all numbers from Settings. New numbers and new bundles start
 /// with them.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AlertDefaults {
     /// Low-quota alert on each number's main quota.
@@ -134,13 +137,16 @@ pub struct AlertDefaults {
     /// Threshold as a share of the bundle, since units differ between numbers. `None` means
     /// the default 10%.
     pub percent: Option<f64>,
+    /// More alerts on each bundle, at these shares: 20 and then 10, say.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<f64>,
     pub renewal: RenewalReminder,
     pub renewal_day: bool,
 }
 
 impl Default for AlertDefaults {
     fn default() -> Self {
-        Self { main_quota: true, other_bundles: false, percent: None, renewal: RenewalReminder::default(), renewal_day: false }
+        Self { main_quota: true, other_bundles: false, percent: None, more: Vec::new(), renewal: RenewalReminder::default(), renewal_day: false }
     }
 }
 
@@ -148,10 +154,12 @@ impl AlertDefaults {
     /// The alert a new bundle gets.
     pub fn bundle_alert(&self, bundle: &Bundle, is_main: bool) -> BundleAlert {
         let enabled = if is_main { self.main_quota } else { self.other_bundles };
-        match self.percent {
-            Some(value) => BundleAlert { enabled, value, mode: ThresholdMode::Percent },
+        let mut alert = match self.percent {
+            Some(value) => BundleAlert { enabled, value, mode: ThresholdMode::Percent, more: Vec::new() },
             None => BundleAlert::default_for(bundle, enabled),
-        }
+        };
+        alert.more = self.more.iter().map(|&value| Threshold { value, mode: ThresholdMode::Percent }).collect();
+        alert
     }
 
     /// The share shown in Settings.
@@ -172,12 +180,44 @@ pub enum ThresholdMode {
     Percent,
 }
 
+/// One point a bundle alerts at: an amount in its own unit, or a share of it.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct BundleAlert {
-    pub enabled: bool,
+pub struct Threshold {
     pub value: f64,
     #[serde(default)]
     pub mode: ThresholdMode,
+}
+
+impl Threshold {
+    /// In the bundle's unit.
+    pub fn in_units(&self, bundle: &Bundle) -> f64 {
+        match self.mode {
+            ThresholdMode::Amount => self.value,
+            ThresholdMode::Percent => bundle.total * self.value / 100.0,
+        }
+    }
+
+    /// Tells this threshold's alert apart from the bundle's others: "5", "20%".
+    fn tag(&self) -> String {
+        let value = format!("{:.3}", self.value).trim_end_matches('0').trim_end_matches('.').to_string();
+        match self.mode {
+            ThresholdMode::Amount => value,
+            ThresholdMode::Percent => format!("{value}%"),
+        }
+    }
+}
+
+/// A bundle's low-quota alerts: one, or several at different amounts or shares.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BundleAlert {
+    pub enabled: bool,
+    /// The first threshold.
+    pub value: f64,
+    #[serde(default)]
+    pub mode: ThresholdMode,
+    /// The others: 20% and then 10%, say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<Threshold>,
 }
 
 impl BundleAlert {
@@ -185,15 +225,57 @@ impl BundleAlert {
     pub fn default_for(bundle: &Bundle, enabled: bool) -> Self {
         let tenth = (bundle.total * 0.1).round();
         let value = if bundle.unit == Unit::Gb { tenth.max(1.0) } else { tenth.max(0.0) };
-        Self { enabled, value, mode: ThresholdMode::Amount }
+        Self { enabled, value, mode: ThresholdMode::Amount, more: Vec::new() }
     }
 
-    /// Threshold in the bundle's unit.
-    pub fn threshold(&self, bundle: &Bundle) -> f64 {
-        match self.mode {
-            ThresholdMode::Amount => self.value,
-            ThresholdMode::Percent => bundle.total * self.value / 100.0,
+    /// Every threshold, the first one first.
+    pub fn thresholds(&self) -> Vec<Threshold> {
+        std::iter::once(Threshold { value: self.value, mode: self.mode }).chain(self.more.iter().copied()).collect()
+    }
+
+    /// Each threshold in the bundle's unit, lowest first, with what tells its alert apart
+    /// (nothing for the first, so alerts sent before there could be several still count).
+    pub fn steps(&self, bundle: &Bundle) -> Vec<(f64, Option<String>)> {
+        let mut steps: Vec<(f64, Option<String>)> = Vec::new();
+        for (i, t) in self.thresholds().into_iter().enumerate() {
+            let units = t.in_units(bundle);
+            if !steps.iter().any(|(u, _)| (u - units).abs() < 1e-9) {
+                steps.push((units, (i > 0).then(|| t.tag())));
+            }
         }
+        steps.sort_by(|a, b| a.0.total_cmp(&b.0));
+        steps
+    }
+
+    /// The threshold at `i`; the first is 0.
+    pub fn get(&self, i: usize) -> Option<Threshold> {
+        if i == 0 { Some(Threshold { value: self.value, mode: self.mode }) } else { self.more.get(i - 1).copied() }
+    }
+
+    pub fn set(&mut self, i: usize, t: Threshold) {
+        if i == 0 {
+            self.value = t.value;
+            self.mode = t.mode;
+        } else if let Some(slot) = self.more.get_mut(i - 1) {
+            *slot = t;
+        }
+    }
+
+    /// Every threshold, the one reached first (the highest) first, without repeats.
+    pub fn highest_first(&self, bundle: &Bundle) -> Vec<Threshold> {
+        let mut all: Vec<Threshold> = Vec::new();
+        for t in self.thresholds() {
+            if !all.iter().any(|o| (o.in_units(bundle) - t.in_units(bundle)).abs() < 1e-9) {
+                all.push(t);
+            }
+        }
+        all.sort_by(|a, b| b.in_units(bundle).total_cmp(&a.in_units(bundle)));
+        all
+    }
+
+    /// The highest threshold in the bundle's unit: the first one reached.
+    pub fn threshold(&self, bundle: &Bundle) -> f64 {
+        self.thresholds().iter().map(|t| t.in_units(bundle)).fold(f64::MIN, f64::max)
     }
 
     pub fn is_triggered(&self, bundle: &Bundle) -> bool {
@@ -348,7 +430,7 @@ impl Account {
 
     /// The alert for a bundle, or the default (on for the main quota, off otherwise).
     pub fn alert_for(&self, bundle: &Bundle, is_main: bool) -> BundleAlert {
-        self.alerts.bundles.get(&bundle.key).copied().unwrap_or_else(|| BundleAlert::default_for(bundle, is_main))
+        self.alerts.bundles.get(&bundle.key).cloned().unwrap_or_else(|| BundleAlert::default_for(bundle, is_main))
     }
 
     /// The main quota (the user's pick, or the default).
@@ -504,7 +586,7 @@ impl Card {
 impl AppData {
     /// Applies the all-numbers alert settings to every number.
     pub fn apply_alert_defaults(&mut self) {
-        let defaults = self.settings.alerts;
+        let defaults = self.settings.alerts.clone();
         for account in &mut self.accounts {
             account.reset_alerts(&defaults);
         }
@@ -898,6 +980,22 @@ mod tests {
     }
 
     #[test]
+    fn a_bundles_alerts_are_listed_the_first_reached_first_without_repeats() {
+        let b = bundle(140.0, 60.0);
+        let mut alert = BundleAlert { enabled: true, value: 7.0, mode: ThresholdMode::Amount, more: vec![Threshold { value: 20.0, mode: ThresholdMode::Percent }, Threshold { value: 5.0, mode: ThresholdMode::Percent }] };
+        // 20% of 140 is 28 and 5% is 7, the same as the first.
+        let units: Vec<f64> = alert.highest_first(&b).iter().map(|t| t.in_units(&b)).collect();
+        assert_eq!(units, vec![28.0, 7.0]);
+        assert_eq!(alert.threshold(&b), 28.0);
+        alert.set(2, Threshold { value: 2.0, mode: ThresholdMode::Amount });
+        alert.set(0, Threshold { value: 10.0, mode: ThresholdMode::Percent });
+        assert_eq!(alert.get(0), Some(Threshold { value: 10.0, mode: ThresholdMode::Percent }));
+        assert_eq!(alert.get(3), None);
+        let units: Vec<f64> = alert.highest_first(&b).iter().map(|t| t.in_units(&b)).collect();
+        assert_eq!(units, vec![28.0, 14.0, 2.0]);
+    }
+
+    #[test]
     fn restores_accounts_from_the_vault() {
         let mut data = AppData::default();
         data.accounts.push(Account::new(Carrier::We, LineType::Landline, "0223584417".into()));
@@ -1150,6 +1248,7 @@ mod tests {
             package_name_ar: None,
             balance_egp: None,
             owed_egp: None,
+            renewal_egp: None,
             bundles,
             subscribed_at: None,
             renews_at: None,
@@ -1171,19 +1270,20 @@ mod tests {
         }
         // Defaults: the main quota at 10%, the others off.
         let a = &data.accounts[0];
-        assert_eq!(a.alerts.bundles["data"], BundleAlert { enabled: true, value: 14.0, mode: ThresholdMode::Amount });
+        assert_eq!(a.alerts.bundles["data"], BundleAlert { enabled: true, value: 14.0, mode: ThresholdMode::Amount, more: Vec::new() });
         assert!(!a.alerts.bundles["topup"].enabled);
 
         data.settings.alerts = AlertDefaults {
             main_quota: true,
             other_bundles: true,
             percent: Some(20.0),
+            more: Vec::new(),
             renewal: RenewalReminder { enabled: true, value: 12, unit: LeadUnit::Hours },
             renewal_day: true,
         };
         data.apply_alert_defaults();
         for a in &data.accounts {
-            assert_eq!(a.alerts.bundles["data"], BundleAlert { enabled: true, value: 20.0, mode: ThresholdMode::Percent });
+            assert_eq!(a.alerts.bundles["data"], BundleAlert { enabled: true, value: 20.0, mode: ThresholdMode::Percent, more: Vec::new() });
             assert!(a.alerts.bundles["topup"].enabled);
             assert_eq!((a.alerts.renewal.value, a.alerts.renewal.unit, a.alerts.renewal_day), (12, LeadUnit::Hours, true));
             assert!(a.fired.is_empty(), "re-armed");
@@ -1199,7 +1299,7 @@ mod tests {
 
     #[test]
     fn percent_thresholds() {
-        let alert = BundleAlert { enabled: true, value: 20.0, mode: ThresholdMode::Percent };
+        let alert = BundleAlert { enabled: true, value: 20.0, mode: ThresholdMode::Percent, more: Vec::new() };
         assert!(alert.is_triggered(&bundle(50.0, 9.4)));
         assert!(!alert.is_triggered(&bundle(50.0, 10.5)));
     }

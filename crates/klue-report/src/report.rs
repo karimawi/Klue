@@ -105,6 +105,9 @@ pub(crate) fn report(accounts: &[&Account], period: Period, look: &Look) -> Opti
     for account in accounts {
         pages.new_page();
         pages.place(12.0, |svg, y| scaled(svg, y, |piece, x, y, w| line::header(piece, x, y, w, account, lang)));
+        if account.last_error.is_some() {
+            pages.place(12.0, |svg, y| scaled(svg, y, |piece, x, y, w| line::notice(piece, x, y, w, account, look)));
+        }
         pages.place(12.0, |svg, y| figures_strip(svg, y, account, look));
         if let Some(main) = shown(account, None).bundle {
             let u = chart::usage(account, main, period, look.now);
@@ -163,7 +166,8 @@ fn title(svg: &mut Svg, y: f32, accounts: &[&Account], period: Period, look: &Lo
 // Columns of the summary table, from the line's start.
 const COL_LEFT: f32 = MARGIN + 205.0;
 const COL_SHARE: f32 = MARGIN + 305.0;
-const COL_RENEWS: f32 = MARGIN + 395.0;
+// Leaves the balance room for what renewing takes, under it.
+const COL_RENEWS: f32 = MARGIN + 378.0;
 
 fn table_head(svg: &mut Svg, y: f32, lang: Lang) -> f32 {
     let caps = font(8.5, 700, MUTED);
@@ -181,7 +185,12 @@ fn table_row(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
     let h = 44.0;
     svg.tile(MARGIN, y + 10.0, 24.0, account.carrier);
     let name = font(10.5, 700, INK);
-    svg.text(MARGIN + 32.0, y + 21.0, &svg.fit(&account.display_name(), name, COL_LEFT - MARGIN - 44.0), name, Align::Start);
+    let failing = account.last_error.is_some();
+    let shown_name = svg.fit(&account.display_name(), name, COL_LEFT - MARGIN - 44.0 - if failing { 16.0 } else { 0.0 });
+    svg.text(MARGIN + 32.0, y + 21.0, &shown_name, name, Align::Start);
+    if failing {
+        svg.caution(MARGIN + 32.0 + svg.width(&shown_name, name) + 5.0, y + 11.5, 11.0);
+    }
     svg.text(MARGIN + 32.0, y + 34.0, &account.pretty_number(), font(8.5, 400, MUTED), Align::Start);
     let s = shown(account, None);
     match s.bundle {
@@ -206,7 +215,13 @@ fn table_row(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
         None => svg.text(COL_RENEWS, y + 25.0, "—", font(10.0, 400, MUTED), Align::Start),
     }
     let balance = usage.and_then(|u| u.balance_egp).map_or_else(|| "—".to_string(), |b| format!("{} {}", format::money(b), words::unit_name(klue_core::Unit::Egp, lang)));
-    svg.text(W - MARGIN, y + 25.0, &balance, font(10.0, 600, INK), Align::End);
+    match usage.and_then(|u| u.recharge_needed()) {
+        Some(needed) => {
+            svg.text(W - MARGIN, y + 21.0, &balance, font(10.0, 600, INK), Align::End);
+            svg.text(W - MARGIN, y + 34.0, &words::recharge(needed, look.vat_included, true, lang), font(7.5, 600, MUTED), Align::End);
+        }
+        None => svg.text(W - MARGIN, y + 25.0, &balance, font(10.0, 600, INK), Align::End),
+    }
     svg.line(MARGIN, y + h, W - MARGIN, y + h, HAIRLINE, 1.0);
     h
 }
@@ -223,19 +238,20 @@ fn figures_strip(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
     let usage = account.usage.as_ref();
     let s = shown(account, None);
     // Where each column starts: the main bundle takes the most room.
-    let cols = [MARGIN, MARGIN + 205.0, MARGIN + 305.0, MARGIN + 405.0];
+    let cols = [MARGIN, MARGIN + 195.0, MARGIN + 290.0, MARGIN + 380.0];
+    let main_w = cols[1] - cols[0];
     for x in &cols[1..] {
         svg.line(*x, y + 16.0, *x, y + h - 16.0, HAIRLINE, 1.0);
     }
     match s.bundle {
         Some(b) => {
             let package = usage.and_then(|u| u.package_in(lang)).unwrap_or(b.name_in(lang)).to_string();
-            svg.text(cols[0] + pad, y + 22.0, &svg.fit(&package.to_uppercase(), caps, 205.0 - pad * 2.0), caps, Align::Start);
+            svg.text(cols[0] + pad, y + 22.0, &svg.fit(&package.to_uppercase(), caps, main_w - pad * 2.0), caps, Align::Start);
             let big = font(25.0, 800, if s.low { DANGER } else if s.dim { MUTED } else { INK });
             let amount = format::amount(b.remaining, b.unit);
             svg.text(cols[0] + pad, y + 50.0, &amount, big, Align::Start);
             svg.text(cols[0] + pad + svg.width(&amount, big) + 5.0, y + 50.0, &words::left(b.unit, lang), font(9.5, 700, MUTED), Align::Start);
-            svg.bar(area(cols[0] + pad, y + 59.0, 205.0 - pad * 2.0, 5.0), b.remaining_pct() / 100.0, if s.low { DANGER } else { YELLOW }, SURFACE);
+            svg.bar(area(cols[0] + pad, y + 59.0, main_w - pad * 2.0, 5.0), b.remaining_pct() / 100.0, if s.low { DANGER } else { YELLOW }, SURFACE);
             let used = if lang == Lang::Ar { format!("استُخدم {} {}", format::amount(b.used(), b.unit), words::unit_name(b.unit, lang)) } else { format!("{} {} used", format::amount(b.used(), b.unit), words::unit_name(b.unit, lang)) };
             svg.text(cols[0] + pad, y + 76.0, &used, quiet, Align::Start);
 
@@ -263,12 +279,17 @@ fn figures_strip(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
             let money = format::money(egp);
             svg.text(cols[3] + pad, y + 48.0, &money, strong, Align::Start);
             svg.text(cols[3] + pad + svg.width(&money, strong) + 4.0, y + 48.0, words::unit_name(klue_core::Unit::Egp, lang), font(8.5, 700, MUTED), Align::Start);
-            if let Some(owed) = usage.and_then(|u| u.owed_egp).filter(|o| *o > 0.0) {
-                let owes = if lang == Lang::Ar { format!("مستحق {}", format::money(owed)) } else { format!("{} owed", format::money(owed)) };
-                svg.text(cols[3] + pad, y + 66.0, &owes, font(8.5, 700, DANGER), Align::Start);
+            if let Some(owed) = usage.and_then(|u| u.owed(look.vat_included)) {
+                svg.text(cols[3] + pad, y + 66.0, &words::owed(owed, look.vat_included, true, lang), font(8.5, 700, DANGER), Align::Start);
             }
         }
         None => svg.text(cols[3] + pad, y + 48.0, "—", font(15.0, 800, MUTED), Align::Start),
+    }
+    if let Some(needed) = usage.and_then(|u| u.recharge_needed()) {
+        let owing = usage.and_then(|u| u.owed_egp).is_some_and(|o| o > 0.0);
+        let f = font(7.5, 600, MUTED);
+        let text = svg.fit(&words::recharge(needed, look.vat_included, true, lang), f, MARGIN + INNER - cols[3] - pad * 2.0);
+        svg.text(cols[3] + pad, y + if owing { 78.0 } else { 66.0 }, &text, f, Align::Start);
     }
     h
 }

@@ -44,6 +44,8 @@ struct Line {
     remind: (u32, LeadUnit),
     bundles: Vec<B>,
     balance: f64,
+    /// What the package costs to renew, without VAT.
+    price: f64,
     /// Borrowed Flex bundle: settle-by (month, day) and the amount owed.
     borrowed: Option<((u32, u32), f64)>,
     plan: &'static str,
@@ -78,7 +80,7 @@ fn build(l: Line) -> Account {
         .collect();
     for (bundle, B(.., alert)) in bundles.iter().zip(&l.bundles) {
         let pref = match alert {
-            Some(v) => BundleAlert { enabled: true, value: *v, mode: ThresholdMode::Amount },
+            Some(v) => BundleAlert { enabled: true, value: *v, mode: ThresholdMode::Amount, more: Vec::new() },
             None => BundleAlert { enabled: false, ..BundleAlert::default_for(bundle, false) },
         };
         a.alerts.bundles.insert(bundle.key.clone(), pref);
@@ -97,6 +99,7 @@ fn build(l: Line) -> Account {
         package_name_ar: l.pkg_ar.map(String::from),
         balance_egp: Some(l.balance),
         owed_egp: l.borrowed.map(|(_, owed)| owed),
+        renewal_egp: Some(l.price),
         bundles,
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -205,6 +208,9 @@ fn bundle_ar(index: usize, kind: BundleKind, name: &str, pkg_ar: Option<&str>) -
     }
 }
 
+/// The demo line that can't be refreshed, to show what that looks like.
+const UNREACHABLE: &str = "01099214470";
+
 pub fn data() -> AppData {
     use BundleKind as K;
     use Unit as U;
@@ -214,7 +220,7 @@ pub fn data() -> AppData {
             carrier: Carrier::We, line: LineType::Landline, number: "0223584417", owner: mo, nick: Some("Home internet"),
             pkg: "Super 140", pkg_ar: Some("سرعة سوبر 140"), sub: (11, 5), renew: (12, 5), remind: (2, LeadUnit::Days),
             bundles: vec![B(K::Data, "Home internet", 140.0, 62.4, U::Gb, Some(10.0)), B(K::Addon, "Extra 25 GB", 25.0, 18.5, U::Gb, None)],
-            balance: 214.35, borrowed: None, plan: "WE IOE VDSL Primary Prepaid", plan_ar: None, since: (2016, 3, 8),
+            balance: 214.35, price: 360.0, borrowed: None, plan: "WE IOE VDSL Primary Prepaid", plan_ar: None, since: (2016, 3, 8),
             payments: vec![(11, 4, 410.0, "Cash", Some(624.35)), (10, 5, 410.0, "Voucher", Some(418.2)), (9, 5, 400.0, "Cash", Some(407.95))],
             kept: Kept::Cycle,
         },
@@ -222,7 +228,7 @@ pub fn data() -> AppData {
             carrier: Carrier::We, line: LineType::Landline, number: "0348712290", owner: mo, nick: None,
             pkg: "Super 25", pkg_ar: Some("سرعة سوبر 25"), sub: (11, 12), renew: (12, 12), remind: (12, LeadUnit::Hours),
             bundles: vec![B(K::Data, "Home internet", 25.0, 3.1, U::Gb, Some(5.0)), B(K::Minutes, "All-network minutes", 1000.0, 610.0, U::Minutes, Some(100.0))],
-            balance: 12.4, borrowed: None, plan: "WE IOE ADSL Primary Prepaid", plan_ar: None, since: (2019, 3, 2),
+            balance: 12.4, price: 145.0, borrowed: None, plan: "WE IOE ADSL Primary Prepaid", plan_ar: None, since: (2019, 3, 2),
             payments: vec![(11, 11, 165.0, "EVC", Some(177.4))],
             kept: Kept::Hours(7),
         },
@@ -234,7 +240,7 @@ pub fn data() -> AppData {
                 B(K::Addon, "MI Minutes Conversion Optin", 500.0, 240.0, U::Mb, None),
                 B(K::Minutes, "All-network minutes", 1500.0, 1020.0, U::Minutes, Some(150.0)),
             ],
-            balance: 23.75, borrowed: None, plan: "Worry Free 14 PT", plan_ar: Some("ريح بالك ١٤ قرش"), since: (2021, 6, 1),
+            balance: 23.75, price: 98.0, borrowed: None, plan: "Worry Free 14 PT", plan_ar: Some("ريح بالك ١٤ قرش"), since: (2021, 6, 1),
             payments: vec![(11, 9, 120.0, "Card •••• 4242", None), (10, 24, 135.0, "Card •••• 4242", None), (10, 3, 120.0, "Card •••• 1881", None), (9, 12, 100.0, "Topup via fawry", None)],
             kept: Kept::Cycle,
         },
@@ -242,12 +248,16 @@ pub fn data() -> AppData {
             carrier: Carrier::Vodafone, line: LineType::Mobile, number: "01099214470", owner: "Samia Ibrahim Fahmy", nick: Some("Mom"),
             pkg: "Flex 70", pkg_ar: Some("فليكس 70"), sub: (11, 1), renew: (12, 1), remind: (1, LeadUnit::Days),
             bundles: vec![B(K::Flex, "Flex 70", 2000.0, 1200.0, U::Flex, Some(200.0)), B(K::Data, "Mobile data", 12288.0, 6963.0, U::Mb, Some(1024.0))],
-            balance: 0.0, borrowed: Some(((11, 26), 79.8)), plan: "Flex 70", plan_ar: Some("فليكس 70"), since: (2016, 2, 14),
+            balance: 0.0, price: 70.0, borrowed: Some(((11, 26), 79.8)), plan: "Flex 70", plan_ar: Some("فليكس 70"), since: (2016, 2, 14),
             payments: vec![(10, 2, 80.0, "Topup via fawry", None)],
             kept: Kept::Nothing,
         },
     ];
-    let accounts: Vec<Account> = lines.into_iter().map(build).collect();
+    let mut accounts: Vec<Account> = lines.into_iter().map(build).collect();
+    if let Some(a) = accounts.iter_mut().find(|a| a.number == UNREACHABLE) {
+        a.last_error = Some(FetchError::Network("connection timed out".into()));
+        a.last_attempt = Some(Utc::now() - chrono::Duration::minutes(4));
+    }
     let mains = |at: &[usize]| at.iter().map(|&i| Card::main(&accounts[i].id)).collect::<Vec<_>>();
     // Home with every line and the second landline's minutes beside its internet, and a tab
     // of two of the lines.
@@ -291,6 +301,7 @@ pub async fn verify(carrier: Carrier, line: LineType, number: &str, password: &s
         package_name_ar: klue_core::format::arabic(pkg_ar),
         balance_egp: Some(42.5),
         owed_egp: None,
+        renewal_egp: None,
         bundles: vec![Bundle {
             key: format!("demo-{number}"),
             kind,
@@ -359,6 +370,7 @@ fn we_landline(number: String, sub: DateTime<Utc>, renew: DateTime<Utc>) -> Usag
         package_name_ar: Some("باقة WE أرضى 40 - الربع سنوية".into()),
         balance_egp: Some(9.55),
         owed_egp: None,
+        renewal_egp: None,
         bundles: vec![minutes],
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -398,6 +410,7 @@ fn we_mobile(number: String, sub: DateTime<Utc>, renew: DateTime<Utc>) -> Usage 
         package_name_ar: None,
         balance_egp: Some(3.25),
         owed_egp: None,
+        renewal_egp: None,
         bundles: vec![data],
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -438,6 +451,7 @@ fn orange_units_line(number: String, renew: DateTime<Utc>) -> Usage {
         package_name_ar: None,
         balance_egp: Some(0.0),
         owed_egp: None,
+        renewal_egp: None,
         bundles: vec![
             bundle("Kart El Kebir Bundles", BundleKind::Other, Unit::Units, 388.0, 388.0, BundleState::Active),
             bundle("GO 92 (4250 MBs)", BundleKind::Data, Unit::Mb, 4250.0, 0.0, BundleState::Inactive),
@@ -462,6 +476,9 @@ fn orange_units_line(number: String, renew: DateTime<Utc>) -> Usage {
 /// Fake refresh: same numbers, new time.
 pub async fn refresh(account: &Account) -> Result<Usage, FetchError> {
     tokio::time::sleep(Duration::from_millis(1200)).await;
+    if account.number == UNREACHABLE {
+        return Err(FetchError::Network("connection timed out".into()));
+    }
     let mut usage = account.usage.clone().ok_or(FetchError::Unsupported)?;
     usage.fetched_at = Utc::now();
     Ok(usage)

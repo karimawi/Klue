@@ -153,6 +153,8 @@ pub enum Message {
     ShowUpdate,
     UpdateLater,
     UpdateSkip,
+    /// Opens or closes a version's notes in the update dialog.
+    UpdateNotes(String),
     UpdateInstall,
     UpdateProgress(u64, Option<u64>),
     UpdateDownloaded(Result<std::path::PathBuf, String>),
@@ -242,6 +244,8 @@ pub struct App {
     pub modal: Modal,
     pub captcha: Option<CaptchaAsk>,
     pub update: UpdateState,
+    /// The versions whose notes are open in the update dialog; the newest starts open.
+    pub notes_open: std::collections::BTreeSet<String>,
     /// Main window size, for fitting dialogs.
     pub main_size: Size,
     /// Time of the last tick. A much longer gap means the computer slept.
@@ -320,6 +324,7 @@ impl App {
             modal: Modal::None,
             captcha: None,
             update: UpdateState::Idle,
+            notes_open: std::collections::BTreeSet::new(),
             main_size: MAIN_SIZE,
             last_tick: Utc::now(),
             debug,
@@ -786,6 +791,12 @@ impl App {
             }
             Message::CheckUpdates { manual } => self.check_updates(manual),
             Message::UpdateChecked { manual, result } => self.update_checked(manual, result),
+            Message::UpdateNotes(version) => {
+                if !self.notes_open.remove(&version) {
+                    self.notes_open.insert(version);
+                }
+                Task::none()
+            }
             Message::ShowUpdate => {
                 if let UpdateState::Available { shown, .. } = &mut self.update {
                     *shown = true;
@@ -889,6 +900,7 @@ impl App {
                     if self.main.is_none() && !manual {
                         notify::notice(i18n::update_available(&release.version.to_string(), self.lang()), i18n::strings(self.lang()).update_notify_body.into());
                     }
+                    self.notes_open = std::iter::once(release.version.to_string()).collect();
                     UpdateState::Available { release, shown: true }
                 }
             }

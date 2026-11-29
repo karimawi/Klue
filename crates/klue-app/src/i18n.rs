@@ -58,6 +58,9 @@ pub struct Strings {
     pub use_owner: &'static str,
     pub save: &'static str,
     pub quota_alerts: &'static str,
+    pub also_at: &'static str,
+    pub add_alert: &'static str,
+    pub remove_alert: &'static str,
     pub renewal_reminder: &'static str,
     pub remind_me: &'static str,
     pub before_renewal: &'static str,
@@ -232,6 +235,7 @@ pub struct Strings {
     /// The update dialog.
     pub update_kicker: &'static str,
     pub whats_new: &'static str,
+    pub your_version: &'static str,
     pub update_install: &'static str,
     pub update_download: &'static str,
     pub update_later: &'static str,
@@ -301,7 +305,7 @@ pub static EN: Strings = Strings {
     nick_ph: "e.g. Home internet", verifying: "Verifying…", cancel: "Cancel",
     try_again: "Try again", err_title: "Password not accepted", rename_title: "Edit number", nickname: "Nickname",
     nick_hint: "Only changes how the number appears in Klue.", shown_as: "Shown as", use_owner: "Use owner name", save: "Save",
-    quota_alerts: "Quota alerts", renewal_reminder: "Renewal reminder", remind_me: "Remind me",
+    quota_alerts: "Quota alerts", also_at: "And again at", add_alert: "Alert at another amount too", remove_alert: "Remove this alert", renewal_reminder: "Renewal reminder", remind_me: "Remind me",
     before_renewal: "before renewal", days: "Days", hours: "Hours", renew_day: "Also notify on renewal day", preview: "Preview",
     theme: "Theme", match_hint: "Match carrier recolors the app to each carrier’s colors as you switch tabs.", language: "Language",
     check_every: "Check quotas every", check_every_hint: "Numbers can have their own, from their Edit dialog.", check_number_every: "Check this number every", follow_settings: "As in Settings", check_number_hint: "Klue checks the number in the background this often. Refresh checks it now.", time_format: "Time format", startup: "Launch at startup", tray: "Keep running in the tray",
@@ -424,6 +428,7 @@ pub static EN: Strings = Strings {
     view_update: "View the update",
     update_kicker: "Update",
     whats_new: "What's new",
+    your_version: "Your version",
     update_install: "Download and install",
     update_download: "Download",
     update_later: "Later",
@@ -485,7 +490,7 @@ pub static AR: Strings = Strings {
     try_again: "إعادة المحاولة", err_title: "كلمة المرور غير صحيحة",
     rename_title: "تعديل الرقم", nickname: "الاسم المختصر", nick_hint: "يغيّر طريقة ظهور الرقم في Klue فقط.",
     shown_as: "يظهر باسم", use_owner: "استخدام اسم صاحب الخط", save: "حفظ",
-    quota_alerts: "تنبيهات الرصيد", renewal_reminder: "تذكير التجديد", remind_me: "ذكّرني قبل", before_renewal: "من التجديد",
+    quota_alerts: "تنبيهات الرصيد", also_at: "ومرة أخرى عند", add_alert: "تنبيه عند كمية أخرى أيضاً", remove_alert: "حذف هذا التنبيه", renewal_reminder: "تذكير التجديد", remind_me: "ذكّرني قبل", before_renewal: "من التجديد",
     days: "أيام", hours: "ساعات", renew_day: "تنبيه يوم التجديد أيضاً", preview: "معاينة", theme: "المظهر",
     match_hint: "ألوان الشركة: يتغيّر لون التطبيق حسب الشركة عند التنقل بين التبويبات.", language: "اللغة",
     check_every: "تحديث الرصيد كل", check_every_hint: "يمكن أن يكون لكل رقم توقيته الخاص من نافذة تعديله.", check_number_every: "تحديث هذا الرقم كل", follow_settings: "كما في الإعدادات", check_number_hint: "يحدّث Klue الرقم في الخلفية بهذا التوقيت، وزر التحديث يحدّثه الآن.", time_format: "صيغة الوقت", startup: "التشغيل مع بدء النظام", tray: "العمل في الخلفية",
@@ -608,6 +613,7 @@ pub static AR: Strings = Strings {
     view_update: "عرض التحديث",
     update_kicker: "تحديث",
     whats_new: "الجديد",
+    your_version: "نسختك",
     update_install: "تنزيل وتثبيت",
     update_download: "تنزيل",
     update_later: "لاحقاً",
@@ -1006,11 +1012,50 @@ pub fn state_name(state: BundleState, lang: Lang) -> Option<&'static str> {
 }
 
 /// "104.50 EGP owed" / "عليك 104.50 جنيه", under the balance.
-pub fn owed(amount: f64, lang: Lang) -> String {
+/// Under the balance: "Recharge 274.70 EGP + VAT to renew", or with VAT "Recharge 313.16 EGP
+/// to renew, VAT included"; "Enough for the next renewal" when the balance covers it.
+pub fn recharge_to_renew(needed: f64, vat_included: bool, lang: Lang) -> String {
+    let ar = is_ar(lang);
+    if needed <= 0.0 {
+        return (if ar { "الرصيد يكفي للتجديد القادم" } else { "Enough for the next renewal" }).into();
+    }
+    let m = format::money(if vat_included { format::with_vat(needed) } else { needed });
+    match (ar, vat_included) {
+        (false, false) => format!("Recharge {m} EGP + VAT to renew"),
+        (false, true) => format!("Recharge {m} EGP to renew, VAT included"),
+        (true, false) => format!("اشحن {m} جنيه + الضريبة للتجديد"),
+        (true, true) => format!("اشحن {m} جنيه شاملة الضريبة للتجديد"),
+    }
+}
+
+/// On the page of a WE landline or mobile line, which Klue reads through the WE account of a
+/// home internet line that has access to it.
+pub fn we_access(internet: &str, lang: Lang) -> String {
+    let n = format::pretty_number(internet);
+    if is_ar(lang) {
+        format!("أُضيف هذا الخط من خلال حساب WE للإنترنت المنزلي {n} الذي لديه صلاحية الوصول إليه. إذا فُقدت هذه الصلاحية أو أُلغيت من تطبيق WE فلن يتمكن Klue من قراءته.")
+    } else {
+        format!("Added through the WE account of the home internet line {n}, which has access to it. If that access is lost or cancelled in the WE app, Klue can't read this line anymore.")
+    }
+}
+
+/// When adding WE lines through a home internet account.
+pub fn we_access_adding(lang: Lang) -> &'static str {
+    if is_ar(lang) {
+        "تُضاف الخطوط الأرضية وخطوط WE للمحمول من خلال صلاحية حساب الإنترنت المنزلي هذا للوصول إليها. إذا فُقدت هذه الصلاحية أو أُلغيت من تطبيق WE فلن يتمكن Klue من قراءتها."
+    } else {
+        "Landlines and WE mobile lines are added through this home internet account's access to them. If that access is lost or cancelled in the WE app, Klue can't read them anymore."
+    }
+}
+
+/// "70.00 EGP + VAT owed" without VAT, "79.80 EGP owed" with it.
+pub fn owed(amount: f64, vat_included: bool, lang: Lang) -> String {
     let m = format::money(amount);
-    match lang {
-        Lang::En => format!("{m} EGP owed"),
-        Lang::Ar => format!("عليك {m} جنيه"),
+    match (lang, vat_included) {
+        (Lang::En, true) => format!("{m} EGP owed"),
+        (Lang::En, false) => format!("{m} EGP + VAT owed"),
+        (Lang::Ar, true) => format!("عليك {m} جنيه"),
+        (Lang::Ar, false) => format!("عليك {m} جنيه + الضريبة"),
     }
 }
 
@@ -1031,14 +1076,20 @@ pub fn state_notice(
     carrier: Carrier,
     what: &str,
     owed: Option<f64>,
+    vat_included: bool,
     settle_by: Option<DateTime<Utc>>,
     lang: Lang,
 ) -> Option<(String, String)> {
     let ar = is_ar(lang);
     let name = carrier_name(carrier, lang);
+    let vat = match (vat_included, ar) {
+        (true, _) => "",
+        (false, false) => " + VAT",
+        (false, true) => " + الضريبة",
+    };
     let pay = match (owed.map(format::money), ar) {
-        (Some(a), false) => format!("Settle {a} EGP"),
-        (Some(a), true) => format!("سدد {a} جنيه"),
+        (Some(a), false) => format!("Settle {a} EGP{vat}"),
+        (Some(a), true) => format!("سدد {a} جنيه{vat}"),
         (None, false) => "Settle it".to_string(),
         (None, true) => "سدد قيمتها".to_string(),
     };
@@ -1210,6 +1261,17 @@ pub fn error_title(e: &FetchError, lang: Lang) -> &'static str {
         FetchError::Network(_) => if ar { "لا يوجد اتصال" } else { "No connection" },
         FetchError::AlreadyAdded { .. } => if ar { "مضاف بالفعل" } else { "Already in Klue" },
         _ => if ar { "تعذّر التحقق" } else { "Couldn’t verify" },
+    }
+}
+
+/// What the caution sign beside a line says: "No connection · tried Today, 9:41".
+pub fn caution(e: &FetchError, tried: Option<DateTime<Utc>>, c: Clock, lang: Lang) -> String {
+    let title = error_title(e, lang);
+    match (tried, is_ar(lang)) {
+        (Some(t), true) => format!("تعذّر التحديث: {title} · آخر محاولة {}", moment(t, c, lang)),
+        (Some(t), false) => format!("Couldn’t refresh: {title} · tried {}", moment(t, c, lang)),
+        (None, true) => format!("تعذّر التحديث: {title}"),
+        (None, false) => format!("Couldn’t refresh: {title}"),
     }
 }
 
@@ -1412,7 +1474,7 @@ mod tests {
     #[test]
     fn borrowed_and_frozen_notices() {
         let by = Local.with_ymd_and_hms(2026, 12, 8, 12, 0, 0).unwrap().with_timezone(&Utc);
-        let notice = |state, owed, settle_by, lang| state_notice(state, Carrier::Vodafone, "Flex 115", owed, settle_by, lang).unwrap();
+        let notice = |state, owed, settle_by, lang| state_notice(state, Carrier::Vodafone, "Flex 115", owed, true, settle_by, lang).unwrap();
         assert_eq!(
             notice(BundleState::Borrowed, Some(104.5), Some(by), Lang::En),
             ("Flex 115 is borrowed".into(), "Vodafone renewed it on credit. Settle 104.50 EGP by Tue, 8 December 2026, or it will be frozen.".into())
@@ -1427,9 +1489,13 @@ mod tests {
             ("Flex 115 is frozen".into(), "It was renewed on credit and not paid for in time. Settle 104.50 EGP to use it again.".into())
         );
         assert_eq!(notice(BundleState::Frozen, None, None, Lang::Ar).1, "جُددت بالسلف ولم تُسدَّد قيمتها في موعدها. سدد قيمتها لتستخدمها مرة أخرى.");
-        assert!(state_notice(BundleState::Active, Carrier::Vodafone, "x", None, None, Lang::En).is_none());
+        assert!(state_notice(BundleState::Active, Carrier::Vodafone, "x", None, true, None, Lang::En).is_none());
+        // Without VAT, the amount says so.
+        let without = state_notice(BundleState::Borrowed, Carrier::Vodafone, "Flex 115", Some(91.67), false, None, Lang::En).unwrap().1;
+        assert_eq!(without, "Vodafone renewed it on credit. Settle 91.67 EGP + VAT, or it will be frozen.");
 
-        assert_eq!((owed(1685.5, Lang::En), owed(79.8, Lang::Ar)), ("1,685.50 EGP owed".into(), "عليك 79.80 جنيه".into()));
+        assert_eq!((owed(1685.5, true, Lang::En), owed(79.8, true, Lang::Ar)), ("1,685.50 EGP owed".into(), "عليك 79.80 جنيه".into()));
+        assert_eq!((owed(70.0, false, Lang::En), owed(70.0, false, Lang::Ar)), ("70.00 EGP + VAT owed".into(), "عليك 70.00 جنيه + الضريبة".into()));
         assert_eq!((settle_by_short(by, Lang::En), settle_by_short(by, Lang::Ar)), ("Settle by 8 Dec".into(), "سدد قبل 8 ديسمبر".into()));
         assert_eq!(state_name(BundleState::Frozen, Lang::Ar), Some("موقوفة"));
         assert_eq!(state_name(BundleState::Active, Lang::En), None);

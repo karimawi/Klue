@@ -1,7 +1,8 @@
 //! The Telegram bot: alerts and the daily report, and a menu to look at Home, a carrier's
 //! lines, a line in full with its graphs, or the whole report as a PDF.
 //!
-//! Only chats linked from the app (a one-time link from Settings → Telegram) get answers.
+//! Only chats linked from the app (a one-time link from Settings → Telegram) get answers, and
+//! each sees only the lines Settings shares with it: in its menus, alerts and reports alike.
 //! It polls Telegram for messages, so the server needs no public web address of its own.
 
 use std::{
@@ -16,7 +17,7 @@ use klue_core::{
     alerts::AlertEvent,
     store::{Account, Card, Group, Lang},
 };
-use klue_engine::remote::{TelegramChat, TelegramLink, secret};
+use klue_engine::remote::{AlertKinds, Lines, TelegramChat, TelegramLink, secret};
 use klue_report::{Look, SITE, words};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -52,18 +53,18 @@ impl Api {
     }
 
     async fn call(&self, method: &str, body: Value) -> Result<Value, String> {
-        let resp = self.client.post(format!("{}/{method}", self.base)).json(&body).send().await.map_err(|e| e.to_string())?;
+        let resp = self.client.post(format!("{}/{method}", self.base)).json(&body).send().await.map_err(|e| e.without_uri().to_string())?;
         read(resp).await
     }
 
     async fn upload(&self, method: &str, form: Form) -> Result<Value, String> {
-        let resp = self.client.post(format!("{}/{method}", self.base)).multipart(form).send().await.map_err(|e| e.to_string())?;
+        let resp = self.client.post(format!("{}/{method}", self.base)).multipart(form).send().await.map_err(|e| e.without_uri().to_string())?;
         read(resp).await
     }
 }
 
 async fn read(resp: wreq::Response) -> Result<Value, String> {
-    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let v: Value = resp.json().await.map_err(|e| e.without_uri().to_string())?;
     if v["ok"].as_bool() == Some(true) {
         Ok(v["result"].clone())
     } else {
@@ -73,6 +74,27 @@ async fn read(resp: wreq::Response) -> Result<Value, String> {
 
 fn api(state: &State) -> Option<Api> {
     Api::new(&state.vault.get(secret::TELEGRAM_TOKEN)?).ok()
+}
+
+/// The lines a chat may see, if it's linked.
+fn lines_of(state: &State, chat: i64) -> Option<Lines> {
+    chats(state).into_iter().find(|c| c.id == chat).map(|c| c.lines)
+}
+
+/// The lines a chat sees, archived ones left out.
+fn visible(state: &State, chat: i64) -> Vec<Account> {
+    let lines = lines_of(state, chat).unwrap_or(Lines(Some(Vec::new())));
+    let data = state.engine.snapshot().data;
+    lines.pick(&data.accounts).into_iter().cloned().collect()
+}
+
+fn shared_with(state: &State, chat: i64, id: &str) -> bool {
+    lines_of(state, chat).is_some_and(|l| l.covers(id))
+}
+
+async fn not_shared(api: &Api, chat: i64, lang: Lang) -> Result<(), String> {
+    let text = words::pick(lang, "This line isn't shared with this chat.", "هذا الخط غير متاح لهذه المحادثة.");
+    api.call("sendMessage", json!({ "chat_id": chat, "text": text })).await.map(|_| ())
 }
 
 fn chats(state: &State) -> Vec<TelegramChat> {
@@ -164,10 +186,11 @@ fn footer(look: &Look) -> String {
     s + "</i>"
 }
 
-/// The keyboard under the chat: Home, the report, and each carrier with lines.
-fn menu(state: &State, lang: Lang) -> Value {
+/// The keyboard under the chat: Home, the report, and each carrier with lines it sees.
+fn menu(state: &State, lang: Lang, chat: i64) -> Value {
     let data = state.engine.snapshot().data;
-    let carriers: Vec<Value> = data.carriers().into_iter().filter(|c| data.accounts_for(*c).next().is_some()).map(|c| json!({ "text": words::carrier_name(c, lang) })).collect();
+    let lines = lines_of(state, chat).unwrap_or_default();
+    let carriers: Vec<Value> = data.carriers().into_iter().filter(|c| data.accounts_for(*c).any(|a| lines.covers(&a.id))).map(|c| json!({ "text": words::carrier_name(c, lang) })).collect();
     let mut rows = vec![vec![json!({ "text": home_button(lang) }), json!({ "text": report_button(lang) })]];
     for chunk in carriers.chunks(4) {
         rows.push(chunk.to_vec());
@@ -190,7 +213,9 @@ async fn handle(state: &Arc<State>, api: &Api, update: &Value) -> Result<(), Str
         if !linked(state, chat) {
             return Ok(());
         }
-        return pressed(state, api, chat, query["data"].as_str().unwrap_or_default()).await;
+        let data = query["data"].as_str().unwrap_or_default();
+        tracing::debug!("Telegram: chat {chat} pressed {}", data.split(':').next().unwrap_or_default());
+        return pressed(state, api, chat, data).await;
     }
     let message = &update["message"];
     let chat = message["chat"]["id"].as_i64().unwrap_or(0);
@@ -203,18 +228,21 @@ async fn handle(state: &Arc<State>, api: &Api, update: &Value) -> Result<(), Str
         if !linked(state, chat) {
             let valid = state.telegram.codes.lock().ok().and_then(|mut c| c.remove(code)).is_some_and(|until| until > Utc::now());
             if !valid {
+                tracing::info!("Telegram: chat {chat} tried to link with a wrong or old code");
                 let private = words::pick(lang, "This bot is private. Link this chat from Klue → Settings → Telegram.", "هذا البوت خاص. اربط هذه المحادثة من Klue ← الإعدادات ← تيليجرام.");
                 return api.call("sendMessage", json!({ "chat_id": chat, "text": private })).await.map(|_| ());
             }
             let name = chat_name(&message["chat"]);
-            state.update_settings(|s| s.telegram.chats.push(TelegramChat { id: chat, name }));
+            tracing::info!("Telegram: linked {name}");
+            // A new chat sees every line and gets alerts; Settings narrows it down.
+            state.update_settings(|s| s.telegram.chats.push(TelegramChat { id: chat, name, lines: Lines::default(), alerts: AlertKinds::default(), daily_report: false }));
         }
         let welcome = if lang == Lang::Ar {
             format!("✅ <b>تم ربط هذه المحادثة بـ Klue</b>\n\nستصلك هنا التنبيهات كما ضبطتها، ويمكنك رؤية خطوطك في أي وقت من الأزرار بالأسفل.\n\n{}", footer(&look))
         } else {
             format!("✅ <b>This chat is linked to Klue</b>\n\nAlerts arrive here as you set them up, and the buttons below show your lines whenever you like.\n\n{}", footer(&look))
         };
-        return api.call("sendMessage", json!({ "chat_id": chat, "text": welcome, "parse_mode": "HTML", "reply_markup": menu(state, lang), "disable_web_page_preview": true })).await.map(|_| ());
+        return api.call("sendMessage", json!({ "chat_id": chat, "text": welcome, "parse_mode": "HTML", "reply_markup": menu(state, lang, chat), "disable_web_page_preview": true })).await.map(|_| ());
     }
     if !linked(state, chat) {
         return Ok(());
@@ -229,14 +257,26 @@ async fn handle(state: &Arc<State>, api: &Api, update: &Value) -> Result<(), Str
         }
     }
     let command = text.split_whitespace().next().unwrap_or_default().split('@').next().unwrap_or_default();
+    // What was typed stays out of the log: commands only.
+    tracing::debug!("Telegram: {} from chat {chat}", if command.starts_with('/') { command } else { "a message" });
     let is = |en: &str, ar: &str| text == en || text == ar;
     if command == "/home" || is(home_button(Lang::En), home_button(Lang::Ar)) {
         send_home(state, api, chat, None).await
     } else if command == "/report" || is(report_button(Lang::En), report_button(Lang::Ar)) {
         send_report(state, api, chat).await
     } else if command == "/refresh" {
-        let s = state.clone();
-        tokio::spawn(async move { s.engine.refresh_all().await });
+        // Only the lines this chat sees.
+        let (s, all) = (state.clone(), lines_of(state, chat).is_some_and(|l| l.all()));
+        let ids: Vec<String> = visible(state, chat).into_iter().map(|a| a.id).collect();
+        tokio::spawn(async move {
+            if all {
+                s.engine.refresh_all().await;
+            } else {
+                for id in ids {
+                    s.engine.refresh(&id, true).await;
+                }
+            }
+        });
         let checking = words::pick(lang, "🔄 Checking every line. The numbers here update when it's done.", "🔄 جارٍ تحديث كل الخطوط. تتحدث الأرقام هنا عند الانتهاء.");
         api.call("sendMessage", json!({ "chat_id": chat, "text": checking })).await.map(|_| ())
     } else if let Some(carrier) = Carrier::ALL.into_iter().find(|c| is(words::carrier_name(*c, Lang::En), words::carrier_name(*c, Lang::Ar))) {
@@ -247,7 +287,7 @@ async fn handle(state: &Arc<State>, api: &Api, update: &Value) -> Result<(), Str
         } else {
             format!("<b>Klue</b> keeps an eye on your lines and sends alerts here.\n\n🏠 <b>Home</b>: your lines at a glance\n📄 <b>Full report</b>: every line and its graphs, as a PDF\nand a button per carrier to see one line in full.\n\n{}", footer(&look))
         };
-        api.call("sendMessage", json!({ "chat_id": chat, "text": help, "parse_mode": "HTML", "reply_markup": menu(state, lang), "disable_web_page_preview": true })).await.map(|_| ())
+        api.call("sendMessage", json!({ "chat_id": chat, "text": help, "parse_mode": "HTML", "reply_markup": menu(state, lang, chat), "disable_web_page_preview": true })).await.map(|_| ())
     }
 }
 
@@ -272,6 +312,10 @@ fn chat_name(chat: &Value) -> String {
 
 async fn pressed(state: &Arc<State>, api: &Api, chat: i64, data: &str) -> Result<(), String> {
     let (kind, id) = data.split_once(':').unwrap_or((data, ""));
+    // A button from before Settings stopped sharing the line with this chat.
+    if matches!(kind, "line" | "graph" | "check") && !shared_with(state, chat, id) {
+        return not_shared(api, chat, super::look(state, None).lang).await;
+    }
     match kind {
         "line" => send_line(state, api, chat, id).await,
         "graph" => send_graph(state, api, chat, id).await,
@@ -309,13 +353,17 @@ async fn send_home(state: &Arc<State>, api: &Api, chat: i64, tab: Option<&str>) 
     let look = super::look(state, None);
     let lang = look.lang;
     let data = state.engine.snapshot().data;
-    let groups = data.groups();
-    let group: Group = tab.and_then(|t| data.group(t)).unwrap_or_else(|| groups[0].clone());
-    let index = groups.iter().position(|g| g.id == group.id).unwrap_or(0);
-    let mut cards: Vec<(Card, Account)> = data.group_cards(&group.id).into_iter().map(|(c, a)| (c.clone(), a.clone())).collect();
-    // A Home that hasn't been set up shows every line.
-    if cards.is_empty() && data.groups.iter().all(|g| g.cards.is_empty()) {
-        cards = data.accounts.iter().filter(|a| !a.archived).map(|a| (Card::main(&a.id), a.clone())).collect();
+    let lines = lines_of(state, chat).unwrap_or(Lines(Some(Vec::new())));
+    let all_groups = data.groups();
+    // The tabs with a card this chat sees, and of each, only those cards.
+    let cards_of = |g: &Group| -> Vec<(Card, Account)> { data.group_cards(&g.id).into_iter().filter(|(_, a)| lines.covers(&a.id)).map(|(c, a)| (c.clone(), a.clone())).collect() };
+    let groups: Vec<Group> = all_groups.iter().filter(|g| !cards_of(g).is_empty()).cloned().collect();
+    let group: Group = tab.and_then(|t| groups.iter().find(|g| g.id == t)).or_else(|| groups.first()).cloned().unwrap_or_else(|| all_groups[0].clone());
+    let index = all_groups.iter().position(|g| g.id == group.id).unwrap_or(0);
+    let mut cards = cards_of(&group);
+    // Without a tab to show, every line it sees.
+    if cards.is_empty() {
+        cards = lines.pick(&data.accounts).into_iter().map(|a| (Card::main(&a.id), a.clone())).collect();
     }
     let title = group.name.clone().unwrap_or_else(|| if index == 0 { words::pick(lang, "My lines", "خطوطي").to_string() } else { format!("{} {}", words::pick(lang, "Group", "مجموعة"), index + 1) });
     let pairs: Vec<(&Card, &Account)> = cards.iter().map(|(c, a)| (c, a)).collect();
@@ -339,11 +387,17 @@ async fn send_home(state: &Arc<State>, api: &Api, chat: i64, tab: Option<&str>) 
             (None, Some(m)) => (m.left.clone(), m.pct, m.low),
             (None, None) => ("—".into(), 0.0, false),
         };
-        let mark = if low { " ⚠️" } else { "" };
-        caption.push_str(&format!("\n• <b>{}</b> · {} ({:.0}%){mark}", html(&f.name), html(&left), pct));
+        caption.push_str(&format!("\n• <b>{}</b> · {} ({:.0}%){}", html(&f.name), html(&left), pct, marks(low, f.failing)));
     }
     caption.push_str(&format!("\n\n{}", footer(&look)));
-    let others: Vec<Value> = groups.iter().enumerate().filter(|(_, g)| g.id != group.id).map(|(i, g)| json!({ "text": g.name.clone().unwrap_or_else(|| if i == 0 { words::pick(lang, "My lines", "خطوطي").to_string() } else { format!("{} {}", words::pick(lang, "Group", "مجموعة"), i + 1) }), "callback_data": format!("tab:{}", g.id) })).collect();
+    let others: Vec<Value> = groups
+        .iter()
+        .filter(|g| g.id != group.id)
+        .map(|g| {
+            let i = all_groups.iter().position(|x| x.id == g.id).unwrap_or(0);
+            json!({ "text": g.name.clone().unwrap_or_else(|| if i == 0 { words::pick(lang, "My lines", "خطوطي").to_string() } else { format!("{} {}", words::pick(lang, "Group", "مجموعة"), i + 1) }), "callback_data": format!("tab:{}", g.id) })
+        })
+        .collect();
     let buttons = (!others.is_empty()).then(|| json!({ "inline_keyboard": others.chunks(2).map(<[Value]>::to_vec).collect::<Vec<_>>() }));
     photo(api, chat, png, truncate(caption), buttons).await
 }
@@ -353,7 +407,8 @@ async fn send_carrier(state: &Arc<State>, api: &Api, chat: i64, carrier: Carrier
     let look = super::look(state, None);
     let lang = look.lang;
     let data = state.engine.snapshot().data;
-    let lines: Vec<&Account> = data.accounts_for(carrier).collect();
+    let shared = lines_of(state, chat).unwrap_or(Lines(Some(Vec::new())));
+    let lines: Vec<&Account> = data.accounts_for(carrier).filter(|a| shared.covers(&a.id)).collect();
     let name = words::carrier_name(carrier, lang);
     if lines.is_empty() {
         let none = if lang == Lang::Ar { format!("لا توجد خطوط {name} في Klue.") } else { format!("There are no {name} lines in Klue.") };
@@ -395,7 +450,7 @@ pub fn line_caption(f: &LineFacts, look: &Look) -> String {
     let ar = lang == Lang::Ar;
     let mut s = format!("<b>{}</b> · {}\n<code>{}</code>", html(&f.name), f.carrier_name, html(&f.number));
     if let Some(m) = &f.main {
-        let mark = if m.low { " ⚠️" } else { "" };
+        let mark = marks(m.low, false);
         let of = if ar { format!("من {}", m.total) } else { format!("of {}", m.total) };
         s.push_str(&format!("\n\n<b>{}</b> {} {of} ({:.0}%){mark}\n{}", html(&m.left), words::pick(lang, "left", "متبقية"), m.pct, text::blocks(m.pct)));
         if let Some(package) = &f.package {
@@ -408,6 +463,9 @@ pub fn line_caption(f: &LineFacts, look: &Look) -> String {
     if let Some(balance) = &f.balance {
         s.push_str(&format!("\n{} {}", words::pick(lang, "Balance", "الرصيد"), balance));
     }
+    if let Some(recharge) = &f.recharge {
+        s.push_str(&format!("\n{}", html(recharge)));
+    }
     if !f.others.is_empty() {
         s.push_str(&format!("\n\n<b>{}</b>", words::pick(lang, "Other bundles", "باقات أخرى")));
         for b in &f.others {
@@ -416,8 +474,8 @@ pub fn line_caption(f: &LineFacts, look: &Look) -> String {
         }
     }
     let mut tail = Vec::new();
-    if f.failing {
-        tail.push(words::pick(lang, "⚠️ The last check failed", "⚠️ فشل آخر تحديث").to_string());
+    if let Some(problem) = &f.problem {
+        tail.push(format!("{} {}", text::FAILED, html(problem)));
     }
     if let Some(checked) = &f.checked {
         tail.push(checked.clone());
@@ -427,6 +485,20 @@ pub fn line_caption(f: &LineFacts, look: &Look) -> String {
     }
     s.push_str(&format!("\n{}", footer(look)));
     truncate(s)
+}
+
+/// " 🔴" for a line below its alert, " ⚠️" for one whose last refresh failed.
+fn marks(low: bool, failing: bool) -> String {
+    let mut out = String::new();
+    if low {
+        out.push(' ');
+        out.push_str(text::LOW);
+    }
+    if failing {
+        out.push(' ');
+        out.push_str(text::FAILED);
+    }
+    out
 }
 
 /// Captions stop at 1024 characters.
@@ -463,10 +535,16 @@ async fn send_graph(state: &Arc<State>, api: &Api, chat: i64, id: &str) -> Resul
     photo(api, chat, png, caption, None).await
 }
 
+/// The report of the lines this chat sees.
 async fn send_report(state: &Arc<State>, api: &Api, chat: i64) -> Result<(), String> {
-    let _ = api.call("sendChatAction", json!({ "chat_id": chat, "action": "upload_document" })).await;
-    let pdf = super::report_pdf(state, None, None).await.ok_or("couldn't make the report")?;
     let look = super::look(state, None);
+    let lines = visible(state, chat);
+    if lines.is_empty() {
+        let none = words::pick(look.lang, "No line is shared with this chat yet.", "لا يوجد خط متاح لهذه المحادثة بعد.");
+        return api.call("sendMessage", json!({ "chat_id": chat, "text": none })).await.map(|_| ());
+    }
+    let _ = api.call("sendChatAction", json!({ "chat_id": chat, "action": "upload_document" })).await;
+    let pdf = super::report_pdf(state, lines, None, None).await.ok_or("couldn't make the report")?;
     document(api, chat, pdf, &text::report_file(&look), format!("📄 <b>{}</b>\n{}", html(&text::report_title(&look, false)), footer(&look))).await
 }
 
@@ -479,8 +557,8 @@ async fn document(api: &Api, chat: i64, pdf: Vec<u8>, file: &str, caption: Strin
     api.upload("sendDocument", form).await.map(|_| ())
 }
 
-/// An alert to every linked chat, with a button to open the line.
-pub async fn alert(state: &Arc<State>, account: &Account, event: &AlertEvent) -> Result<(), String> {
+/// An alert to these chats, with a button to open the line.
+pub async fn alert(state: &Arc<State>, chats: &[i64], account: &Account, event: &AlertEvent) -> Result<(), String> {
     let Some(api) = api(state) else { return Ok(()) };
     let look = super::look(state, None);
     let a = text::alert(account, event, &look);
@@ -497,29 +575,27 @@ pub async fn alert(state: &Arc<State>, account: &Account, event: &AlertEvent) ->
     }
     s.push_str(&format!("\n\n{}", footer(&look)));
     let button = json!({ "inline_keyboard": [[{ "text": words::pick(look.lang, "Open the line", "فتح الخط"), "callback_data": format!("line:{}", account.id) }]] });
-    for chat in chats(state) {
-        api.call("sendMessage", json!({ "chat_id": chat.id, "text": s, "parse_mode": "HTML", "reply_markup": button, "disable_web_page_preview": true })).await?;
+    for chat in chats {
+        api.call("sendMessage", json!({ "chat_id": chat, "text": s, "parse_mode": "HTML", "reply_markup": button, "disable_web_page_preview": true })).await?;
     }
     Ok(())
 }
 
-/// The daily report to every linked chat: the PDF, with each line's figure in the caption.
-pub async fn daily(state: &Arc<State>, pdf: &[u8], lines: &[Account]) -> Result<(), String> {
+/// The daily report to a chat: the PDF of its lines, with each one's figure in the caption.
+pub async fn daily(state: &Arc<State>, chat: i64, pdf: &[u8], lines: &[Account]) -> Result<(), String> {
     let Some(api) = api(state) else { return Ok(()) };
     let look = super::look(state, None);
     let mut caption = format!("📄 <b>{}</b>\n", html(&text::report_title(&look, true)));
     for account in lines {
         let f = text::facts(account, &look);
-        if let Some(m) = &f.main {
-            let mark = if m.low { " ⚠️" } else { "" };
-            caption.push_str(&format!("\n• <b>{}</b> · {} ({:.0}%){mark}", html(&f.name), html(&m.left), m.pct));
+        match &f.main {
+            Some(m) => caption.push_str(&format!("\n• <b>{}</b> · {} ({:.0}%){}", html(&f.name), html(&m.left), m.pct, marks(m.low, f.failing))),
+            None if f.failing => caption.push_str(&format!("\n• <b>{}</b>{}", html(&f.name), marks(false, true))),
+            None => {}
         }
     }
     caption.push_str(&format!("\n\n{}", footer(&look)));
-    for chat in chats(state) {
-        document(&api, chat.id, pdf.to_vec(), &text::report_file(&look), caption.clone()).await?;
-    }
-    Ok(())
+    document(&api, chat, pdf.to_vec(), &text::report_file(&look), caption).await
 }
 
 /// A captcha to type, sent to every linked chat; a reply answers it.
@@ -553,7 +629,7 @@ pub async fn test(state: &Arc<State>) -> Result<(), String> {
     let look = super::look(state, None);
     let hello = if look.lang == Lang::Ar { format!("✅ <b>رسالة تجربة من Klue</b>\nالتنبيهات ستصل إلى هنا.\n\n{}", footer(&look)) } else { format!("✅ <b>A test from Klue</b>\nAlerts will arrive here.\n\n{}", footer(&look)) };
     for chat in chats {
-        api.call("sendMessage", json!({ "chat_id": chat.id, "text": hello, "parse_mode": "HTML", "reply_markup": menu(state, look.lang), "disable_web_page_preview": true })).await?;
+        api.call("sendMessage", json!({ "chat_id": chat.id, "text": hello, "parse_mode": "HTML", "reply_markup": menu(state, look.lang, chat.id), "disable_web_page_preview": true })).await?;
     }
     Ok(())
 }
@@ -569,7 +645,7 @@ mod tests {
     fn captions_carry_the_facts_and_fit_telegrams_limit() {
         let data = klue_engine::demo::data();
         for lang in [Lang::En, Lang::Ar] {
-            let look = Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()) };
+            let look = Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()), vat_included: false };
             let caption = line_caption(&text::facts(&data.accounts[0], &look), &look);
             assert!(caption.contains("62.4") && caption.contains("klue.wkar.im") && caption.contains("Home VPS"), "{caption}");
             assert!(caption.chars().count() <= 1024);

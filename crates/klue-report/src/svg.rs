@@ -224,6 +224,20 @@ impl Svg {
         );
     }
 
+    /// The caution sign, `size` square, for a line whose last refresh failed.
+    pub fn caution(&mut self, x: f32, y: f32, size: f32) {
+        let x = self.bx(x, size);
+        let _ = write!(
+            self.out,
+            r#"<g transform="translate({} {}) scale({})" fill="none" stroke="{}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">{}</g>"#,
+            n(x),
+            n(y),
+            n(size / 24.0),
+            look::DANGER,
+            look::WARNING
+        );
+    }
+
     /// A path given in page coordinates, drawn as is.
     pub fn path(&mut self, d: &str, fill: &str, stroke: &str, width: f32) {
         let _ = write!(self.out, r#"<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{}" stroke-linejoin="round" stroke-linecap="round"/>"#, n(width));

@@ -214,6 +214,7 @@ impl WeSession {
             return Err(carrier_error(&units, "quota"));
         }
         let mut usage = build_usage(&units, Some(&package), balance_egp, auth.owner_name.clone())?;
+        usage.renewal_egp = renewal_price(&offers);
 
         // Optional extras.
         let (plan, since) = self.subscriber_plan(&headers, &auth.subscriber_id, ctx).await.unwrap_or_default();
@@ -325,6 +326,7 @@ impl WeSession {
             return Err(carrier_error(&units, "units"));
         }
         let mut usage = line_usage(line.line, &units, main.as_ref(), balance_egp, auth.owner_name.clone());
+        usage.renewal_egp = if ret_ok(&offers) { renewal_price(&offers) } else { None };
 
         let (product, since) = self.subscriber_plan(&headers, &subscriber_id, ctx).await.unwrap_or_default();
         // A mobile line's main offering is its tariff ("12 PT"); a landline's product names it.
@@ -715,6 +717,23 @@ pub(crate) fn main_offering(v: &Value) -> Option<MainOffering> {
     })
 }
 
+/// What renews each cycle, without VAT: the package, unless WE says it doesn't renew (a
+/// postpaid landline), and add-ons that renew with it (a mobile line's bundle), not one-time
+/// top-ups. Prices are in ten-thousandths of a pound, like balances.
+pub(crate) fn renewal_price(v: &Value) -> Option<f64> {
+    let list = v["body"]["offeringList"].as_array()?;
+    let one_time = |o: &Value| {
+        o["property"].as_array().is_some_and(|ps| ps.iter().any(|p| j::text(&p["id"]).as_deref() == Some("C_O_One_Time_Quota") && j::text(&p["value"]).as_deref() == Some("Y")))
+    };
+    let total: f64 = list
+        .iter()
+        .filter(|o| (j::truthy(&o["main"]) || j::truthy(&o["addOn"])) && o["renewable"].as_bool() != Some(false) && !one_time(o))
+        .filter_map(|o| j::num(&o["price"]))
+        .filter(|p| *p > 0.0)
+        .sum();
+    (total > 0.0).then(|| egp(total))
+}
+
 /// Speeds in kbit/s: `C_O_DOWNLOAD_RATE_NORMAL` (30720 = 30 Mbit/s), `C_O_UPLOAD_RATE_NORMAL`
 /// and `C_O_DOWNLOAD_RATE_DEGRADE` (after the quota).
 fn offering_speed(offering: &Value) -> Option<Speed> {
@@ -881,6 +900,7 @@ pub(crate) fn line_usage(line: LineType, units: &Value, main: Option<&MainOfferi
         package_name_ar,
         balance_egp,
         owed_egp: None,
+        renewal_egp: None,
         subscribed_at: first.and_then(|b| b.starts_at).or_else(|| main.and_then(|m| m.subscribed_at)),
         renews_at: first.and_then(|b| b.expires_at).or_else(|| main.and_then(|m| m.renews_at)),
         bundles,
@@ -912,6 +932,7 @@ pub(crate) fn build_usage(
         package_name_ar: offering.name_ar,
         balance_egp,
         owed_egp: None,
+        renewal_egp: None,
         subscribed_at: quota.and_then(|q| q.starts_at).or(offering.subscribed_at).or(first.starts_at),
         renews_at: quota.and_then(|q| q.expires_at).or(offering.renews_at).or(first.expires_at),
         bundles,
@@ -928,6 +949,22 @@ mod tests {
     fn fixture(name: &str) -> Value {
         let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_renewal_price_is_the_package_and_the_add_ons_that_renew_with_it() {
+        // The package at 395; the 400 GB top-up was bought once.
+        assert_eq!(renewal_price(&fixture("we_offerings.json")), Some(395.0));
+        // A landline's quarterly package.
+        assert_eq!(renewal_price(&fixture("we_offerings_ardy.json")), Some(120.0));
+        // A mobile line's tariff is free; its bundle renews at 29.
+        assert_eq!(renewal_price(&fixture("we_offerings_mobile.json")), Some(29.0));
+        // A postpaid landline's package says it doesn't renew: it's billed.
+        let mut postpaid = fixture("we_offerings_ardy.json");
+        for o in postpaid["body"]["offeringList"].as_array_mut().unwrap() {
+            o["renewable"] = Value::Bool(false);
+        }
+        assert_eq!(renewal_price(&postpaid), None);
     }
 
     #[test]

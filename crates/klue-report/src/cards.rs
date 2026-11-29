@@ -66,15 +66,14 @@ pub(crate) fn card(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, car
     svg.tile(x + pad, y + pad, 36.0, account.carrier);
 
     let name_x = x + pad + 36.0 + 12.0;
-    let name_w = w - (name_x - x) - pad - if account.last_error.is_some() { 16.0 } else { 0.0 };
+    let name_w = w - (name_x - x) - pad - if account.last_error.is_some() { 24.0 } else { 0.0 };
     let name = font(15.0, 600, INK);
     let shortened = svg.fit(&account.display_name(), name, name_w);
     svg.text(name_x, y + pad + 15.0, &shortened, name, Align::Start);
     svg.line_icon(name_x, y + pad + 22.0, 12.0, account.line, MUTED);
     svg.text(name_x + 17.0, y + pad + 32.5, &account.pretty_number(), font(12.5, 400, MUTED), Align::Start);
     if account.last_error.is_some() {
-        let cx = svg.px(x + w - pad - 4.0);
-        svg.raw(&format!(r#"<circle cx="{cx}" cy="{}" r="4" fill="{DANGER}"/>"#, y + pad + 8.0));
+        svg.caution(x + w - pad - 17.0, y + pad + 1.0, 17.0);
     }
 
     let base = y + 96.0;

@@ -277,8 +277,8 @@ fn card<'a>(ctx: &Ctx<'a>, card: &'a Card, account: &'a Account, index: usize, a
     let mut head = vec![tile(account.carrier, 38.0, t.small * 1.3, 11.0, false), container(who).width(Length::Fill).align_x(ctx.start()).into()];
     if ctx.app.snap.is_refreshing(&account.id) {
         head.push(ctx.icon(Icon::Refresh, 14.0, p.mu));
-    } else if account.last_error.is_some() {
-        head.push(container(Space::new()).width(8).height(8).style(move |_| theme::fill(p.danger, 4.0)).into());
+    } else if let Some(sign) = ctx.caution(account, 15.0) {
+        head.push(sign);
     }
 
     let amount: El<'a> = match shown {
