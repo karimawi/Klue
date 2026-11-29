@@ -132,10 +132,13 @@ pub(crate) fn main_panel(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Accoun
 /// Renewal and balance side by side. Returns the height.
 pub(crate) fn facts(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, look: &Look) -> f32 {
     let lang = look.lang;
-    let h = 92.0;
+    let usage = account.usage.as_ref();
+    let owed = usage.and_then(|u| u.owed_egp).filter(|o| *o > 0.0);
+    let needed = usage.and_then(|u| u.recharge_needed());
+    // Room for what's owed and what renewing takes, under the balance.
+    let h = if owed.is_some() && needed.is_some() { 110.0 } else { 92.0 };
     let gap = 12.0;
     let half = (w - gap) / 2.0;
-    let usage = account.usage.as_ref();
     let caps = font(11.0, 700, MUTED);
     let pad = 20.0;
 
@@ -158,12 +161,17 @@ pub(crate) fn facts(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, lo
             let money = format::money(egp);
             svg.text(bx + pad, y + 62.0, &money, big, Align::Start);
             svg.text(bx + pad + svg.width(&money, big) + 6.0, y + 62.0, words::unit_name(Unit::Egp, lang), font(13.0, 700, MUTED), Align::Start);
-            if let Some(owed) = usage.and_then(|u| u.owed_egp).filter(|o| *o > 0.0) {
+            if let Some(owed) = owed {
                 let owes = if lang == Lang::Ar { format!("مستحق {} جنيه", format::money(owed)) } else { format!("{} EGP owed", format::money(owed)) };
                 svg.text(bx + pad, y + 80.0, &owes, font(12.0, 600, DANGER), Align::Start);
             }
         }
         None => svg.text(bx + pad, y + 56.0, "—", font(16.0, 800, MUTED), Align::Start),
+    }
+    if let Some(needed) = needed {
+        let f = font(12.0, 600, MUTED);
+        let text = svg.fit(&words::recharge(needed, look.vat_included, false, lang), f, half - pad * 2.0);
+        svg.text(bx + pad, y + if owed.is_some() { 97.0 } else { 80.0 }, &text, f, Align::Start);
     }
     h
 }

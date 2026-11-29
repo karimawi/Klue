@@ -74,6 +74,9 @@ fn account_json(account: &Account, look: &Look) -> Value {
         "renews_at": account.usage.as_ref().and_then(|u| u.renews_at),
         "balance_egp": account.usage.as_ref().and_then(|u| u.balance_egp),
         "checked_at": account.updated_at(),
+        // What renewing takes beyond the balance, without and with VAT, when the price is known.
+        "recharge_needed_egp": account.usage.as_ref().and_then(|u| u.recharge_needed()),
+        "recharge_needed_with_vat_egp": account.usage.as_ref().and_then(|u| u.recharge_needed()).map(klue_core::format::with_vat),
         // Set when the last refresh failed: why, and when it was tried.
         "problem": account.last_error.as_ref().map(|e| words::problem(e, Lang::En)),
         "tried_at": account.last_error.as_ref().and(account.last_attempt),
@@ -353,7 +356,7 @@ mod tests {
     use super::*;
 
     fn look(lang: Lang) -> Look {
-        Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()) }
+        Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()), vat_included: false }
     }
 
     #[test]

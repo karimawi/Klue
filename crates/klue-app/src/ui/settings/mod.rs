@@ -248,6 +248,7 @@ pub enum Msg {
     KeepInTray,
     RefreshEvery(RefreshEvery),
     Clock(Clock),
+    Vat(bool),
     /// Alerts for all numbers: saved as they change, applied to every number on AllApply.
     AllMain,
     AllOthers,
@@ -377,6 +378,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         Msg::KeepInTray => shared.update(|d| d.settings.keep_in_tray = !d.settings.keep_in_tray),
         Msg::RefreshEvery(r) => shared.apply(Op::SetRefreshAll { every: r }),
         Msg::Clock(c) => shared.update(|d| d.settings.clock = c),
+        Msg::Vat(included) => shared.apply(Op::SetVat { included }),
         msg @ (Msg::AllMain
         | Msg::AllOthers
         | Msg::AllPercent(_)
@@ -828,6 +830,11 @@ fn general<'a>(ctx: &Ctx<'a>, connected: bool) -> El<'a> {
     // Each format shown with the time now.
     let clocks = ctx.segmented([Clock::H24, Clock::H12].into_iter().map(|c| (i18n::clock(ctx.now, c, ctx.lang), settings.clock == c, Some(wrap(Msg::Clock(c))))).collect(), 36.0, 13.0);
     let check_hint = if connected { w.check_every_server } else { s.check_every_hint };
+    let vat = ctx.segmented(
+        [(false, w.without_vat), (true, w.with_vat)].into_iter().map(|(on, label)| (label.to_string(), settings.vat_included == on, Some(wrap(Msg::Vat(on))))).collect(),
+        36.0,
+        13.0,
+    );
     column![
         column![super::modals::label(ctx, s.theme), gap(8.0), ctx.row(cards).spacing(8), gap(8.0), ctx.muted(s.match_hint, 12.0)].align_x(ctx.start()),
         ctx.row(vec![
@@ -837,6 +844,7 @@ fn general<'a>(ctx: &Ctx<'a>, connected: bool) -> El<'a> {
         .spacing(12)
         .align_y(Alignment::Start),
         column![super::modals::label(ctx, s.check_every), gap(6.0), every, gap(6.0), ctx.muted(check_hint, 12.0)].align_x(ctx.start()),
+        column![super::modals::label(ctx, w.recharge_amounts), gap(6.0), vat, gap(6.0), ctx.muted(w.vat_hint, 12.0)].align_x(ctx.start()),
         column![
             hline(p.dv, 2.0),
             line(ctx, s.startup, None, ctx.toggle(settings.launch_at_startup, wrap(Msg::Startup))),

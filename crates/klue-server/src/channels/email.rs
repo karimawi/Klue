@@ -165,9 +165,13 @@ pub fn report_mail(lines: &[Account], look: &Look, pdf: Vec<u8>) -> Mail {
         ));
         rows.push_str(&cell(format!(r#"<div style="width:84px">{}</div><div style="font:600 12px/1.6 {f};color:{MUTED}">{:.0}%</div>"#, bar(pct, if low { DANGER } else { YELLOW }), pct), align));
         rows.push_str(&cell(format!(r#"<div style="font:600 13px/1.3 {f};color:{YELLOW_INK}">{}</div>"#, esc(&renews)), align));
-        rows.push_str(&cell(format!(r#"<div style="font:600 13px/1.3 {f};color:{INK}">{}</div>"#, esc(&balance)), end));
+        let recharge = x.recharge.as_ref().map(|r| format!(r#"<div style="font:400 12px/1.4 {f};color:{MUTED}">{}</div>"#, esc(r))).unwrap_or_default();
+        rows.push_str(&cell(format!(r#"<div style="font:600 13px/1.3 {f};color:{INK}">{}</div>{recharge}"#, esc(&balance)), end));
         rows.push_str("</tr>");
         text.push_str(&format!("{} · {}: {left} {} ({pct:.0}%), {renews}, {balance}\n", x.carrier_name, x.name, if of.is_empty() { String::new() } else { format!("{} {of}", words::pick(lang, "of", "من")) }));
+        if let Some(recharge) = &x.recharge {
+            text.push_str(&format!("  {recharge}\n"));
+        }
         if let Some(problem) = &x.problem {
             text.push_str(&format!("  ⚠ {problem}\n"));
         }
@@ -263,7 +267,7 @@ mod tests {
         let settings = EmailSettings { host: "smtp.example.com".into(), username: "klue@example.com".into(), ..Default::default() };
         let to = vec!["me@example.com".to_string()];
         for lang in [Lang::En, Lang::Ar] {
-            let look = Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()) };
+            let look = Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()), vat_included: false };
             let account = &data.accounts[1];
             let bundle = account.main_bundle().unwrap().clone();
             let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle, threshold: 5.0, at: None };

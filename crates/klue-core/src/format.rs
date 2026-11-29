@@ -110,6 +110,15 @@ pub fn amount(v: f64, unit: Unit) -> String {
 }
 
 /// "1,685.96".
+/// Egypt's VAT on telecom services. Carriers price packages without it, and take it from
+/// each recharge.
+pub const VAT: f64 = 0.14;
+
+/// `egp` with VAT, to the piastre.
+pub fn with_vat(egp: f64) -> f64 {
+    (egp * (1.0 + VAT) * 100.0).round() / 100.0
+}
+
 pub fn money(v: f64) -> String {
     grouped(v, 2)
 }
@@ -143,6 +152,13 @@ fn thousands(n: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adds_vat_to_the_piastre() {
+        assert_eq!(with_vat(395.0), 450.3);
+        assert_eq!(with_vat(274.7), 313.16);
+        assert_eq!(with_vat(660.0), 752.4);
+    }
 
     #[test]
     fn formats_amounts_in_their_unit() {

@@ -3,6 +3,7 @@ Klue keeps the quota, balance and renewal date of your Egyptian telecom lines in
 This is a beta. If something looks off, please open an issue.
 
 ## New in 0.7.0
+- Under each line's balance, what to recharge before its package renews: the price beyond the balance, plus anything owed. Carriers price packages without Egypt's 14% VAT, so that's how it's shown; Settings → General → Recharge amounts shows it with VAT instead. Klue Server's pictures, reports and messages show it too
 - Each Telegram chat, email destination and webhook has its own lines: it gets alerts for those lines and a daily report of those lines only, and a Telegram chat only sees and refreshes the lines shared with it
 - Email has destinations: the daily report and alerts can go to several addresses, each with its own lines and its own choice of alerts
 - A bundle can alert more than once: at 20% and again at 10%, say, or at 5 GB and at 1 GB. Each alert is sent once a cycle, and the dashboard marks each one on the meter. Alerts for all numbers in Settings can have extra shares too

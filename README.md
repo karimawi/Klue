@@ -35,7 +35,7 @@
 
 ## Features
 
-- **Every line at a glance.** What's left, the package and its speed, the balance, the renewal date and the payment history, for each of your numbers.
+- **Every line at a glance.** What's left, the package and its speed, the balance and what to recharge before the package renews (without VAT, or with it if you prefer), the renewal date and the payment history, for each of your numbers.
 - **Home.** The lines you pick, from any carrier, as cards on one page, in tabs of your own. A line can have a card for each bundle you want to watch.
 - **Usage graphs.** What was left after every refresh and what you used per day or per hour, with averages and the day you'll run out.
 - **Alerts that land.** Low-quota and renewal notifications with sound, per number or for all of them, at as many points as you like (20% and again at 10%, say), even ones that came due while Klue was closed. A line that couldn't be refreshed gets a caution sign saying why.

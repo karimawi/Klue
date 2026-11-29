@@ -463,6 +463,9 @@ pub fn line_caption(f: &LineFacts, look: &Look) -> String {
     if let Some(balance) = &f.balance {
         s.push_str(&format!("\n{} {}", words::pick(lang, "Balance", "الرصيد"), balance));
     }
+    if let Some(recharge) = &f.recharge {
+        s.push_str(&format!("\n{}", html(recharge)));
+    }
     if !f.others.is_empty() {
         s.push_str(&format!("\n\n<b>{}</b>", words::pick(lang, "Other bundles", "باقات أخرى")));
         for b in &f.others {
@@ -642,7 +645,7 @@ mod tests {
     fn captions_carry_the_facts_and_fit_telegrams_limit() {
         let data = klue_engine::demo::data();
         for lang in [Lang::En, Lang::Ar] {
-            let look = Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()) };
+            let look = Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()), vat_included: false };
             let caption = line_caption(&text::facts(&data.accounts[0], &look), &look);
             assert!(caption.contains("62.4") && caption.contains("klue.wkar.im") && caption.contains("Home VPS"), "{caption}");
             assert!(caption.chars().count() <= 1024);

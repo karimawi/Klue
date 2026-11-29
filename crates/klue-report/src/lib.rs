@@ -29,6 +29,8 @@ pub struct Look {
     pub clock: Clock,
     pub now: DateTime<Utc>,
     pub server: Option<String>,
+    /// Recharge amounts with VAT.
+    pub vat_included: bool,
 }
 
 /// Pictures are drawn twice their size, sharp on phones.
@@ -111,7 +113,7 @@ mod tests {
     use super::*;
 
     fn look(lang: Lang) -> Look {
-        Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()) }
+        Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()), vat_included: false }
     }
 
     /// Demo mode's made-up lines, with bundles and history.

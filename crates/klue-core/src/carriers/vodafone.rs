@@ -96,10 +96,14 @@ pub async fn fetch(number: &str, password: &str, ctx: &FetchContext<'_>) -> Resu
     .await?;
     let report = http::json_body(resp, "Vodafone usage").await?;
     ctx.dump("vf-usage", &report);
-    // The plan's name, which also names a Flex line's package.
-    let (plan, plan_ar) = match &profile.plan_code {
-        Some(code) => (plan_name(&client, code, Lang::En, ctx).await, plan_name(&client, code, Lang::Ar, ctx).await),
-        None => (None, None),
+    // The plan's name, which also names a Flex line's package, and what it costs.
+    let (plan, plan_ar, plan_cost) = match &profile.plan_code {
+        Some(code) => {
+            let en = plan_info(&client, code, Lang::En, ctx).await;
+            let ar = plan_info(&client, code, Lang::Ar, ctx).await;
+            (en.as_ref().and_then(|p| p.name.clone()), ar.and_then(|p| p.name), en.and_then(|p| p.cost))
+        }
+        None => (None, None, None),
     };
     let mut usage = parse_usage(&report, profile.name.clone(), plan.as_deref(), plan_ar.as_deref(), Utc::now())?;
 
@@ -124,8 +128,23 @@ pub async fn fetch(number: &str, password: &str, ctx: &FetchContext<'_>) -> Resu
         }
         apply_flex_status(&mut usage, &flex);
     }
+    usage.renewal_egp = renewal_price(usage.package_name.as_deref(), plan_cost);
     usage.payments = payment_history(&client, &access_token, payer, ctx).await;
     Ok(usage)
+}
+
+/// What the package costs each time it renews, without VAT. Flex packages and bundles say so
+/// in their names ("Flex 100", "New Plus Bundle 98 LE"); else the plan's cost. Fakka cards
+/// are bought once, not renewed.
+fn renewal_price(package: Option<&str>, plan_cost: Option<f64>) -> Option<f64> {
+    static FLEX: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| Regex::new(r"(?i)^flex\s+(\d+(?:\.\d+)?)\b").ok());
+    static PRICED: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| Regex::new(r"(?i)\b(\d+(?:\.\d+)?)\s*(?:LE|EGP)\b").ok());
+    let from_name = package
+        .map(str::trim)
+        .filter(|p| !p.to_lowercase().starts_with("fakka"))
+        .and_then(|p| FLEX.as_ref()?.captures(p).or_else(|| PRICED.as_ref()?.captures(p)))
+        .and_then(|c| c[1].parse::<f64>().ok());
+    from_name.or(plan_cost).filter(|p| *p > 0.0)
 }
 
 /// The Flex page's view of the line's Flex bundle (`isFlexTariff` in
@@ -279,15 +298,27 @@ pub(crate) fn parse_payments(v: &Value) -> Option<Vec<Payment>> {
     Some(out)
 }
 
-/// The plan's display name ("Worry Free 14 PT") from the content API, by
-/// `serviceClassCode`. In Arabic, only if the name really is Arabic.
-async fn plan_name(client: &wreq::Client, code: &str, lang: Lang, ctx: &FetchContext<'_>) -> Option<String> {
+/// The plan from the content API, by `serviceClassCode`.
+struct Plan {
+    /// "Worry Free 14 PT". In Arabic, only if the name really is Arabic.
+    name: Option<String>,
+    /// What it costs a month without VAT ("100 EGP"); a tariff without a fee says "N/A".
+    cost: Option<f64>,
+}
+
+async fn plan_info(client: &wreq::Client, code: &str, lang: Lang, ctx: &FetchContext<'_>) -> Option<Plan> {
     let segment = if lang == Lang::Ar { "ar" } else { "en" };
     let url = format!("{BASE}/o/VodafoneDDLRecordRest/records/get/{segment}/233987/PlanID/{code}");
     let resp = client.get(url).header(ACCEPT, "application/json").header(REFERER, BASE).send().await.ok()?;
     let v = http::json_body(resp, "Vodafone plan").await.ok()?;
     ctx.dump(if lang == Lang::Ar { "vf-plan-ar" } else { "vf-plan" }, &v);
-    parse_plan_name(&v, lang)
+    Some(Plan { name: parse_plan_name(&v, lang), cost: parse_plan_cost(&v) })
+}
+
+fn parse_plan_cost(v: &Value) -> Option<f64> {
+    static NUMBER: std::sync::LazyLock<Option<Regex>> = std::sync::LazyLock::new(|| Regex::new(r"(\d+(?:\.\d+)?)").ok());
+    let text = j::text(&v["PlanCost"]).or_else(|| j::text(&v["eDesc"]["PlanCost"]))?;
+    NUMBER.as_ref()?.captures(&text)?[1].parse().ok().filter(|c: &f64| *c > 0.0)
 }
 
 fn parse_plan_name(v: &Value, lang: Lang) -> Option<String> {
@@ -533,6 +564,7 @@ pub(crate) fn parse_usage(
         package_name_ar,
         balance_egp,
         owed_egp: (owed_egp > 0.0).then(|| (owed_egp * 100.0).round() / 100.0),
+        renewal_egp: None,
         subscribed_at: main.starts_at,
         renews_at,
         bundles,
@@ -673,6 +705,18 @@ fn unit_of(units: &str) -> (Unit, f64) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_renewal_price_is_in_the_package_name_or_the_plan() {
+        assert_eq!(renewal_price(Some("Flex 70"), None), Some(70.0));
+        assert_eq!(renewal_price(Some("New Plus Bundle 98 LE - 4750Mega"), Some(5.0)), Some(98.0));
+        // A frozen Flex line's package is named for the freeze; the plan says what it costs.
+        assert_eq!(renewal_price(Some("AFB Freeze Quota"), Some(100.0)), Some(100.0));
+        assert_eq!(renewal_price(Some("Fakka 5 LE"), None), None, "bought once");
+        assert_eq!(renewal_price(Some("Worry Free 14 PT"), None), None);
+        assert_eq!(parse_plan_cost(&json!({ "PlanCost": "100 EGP" })), Some(100.0));
+        assert_eq!(parse_plan_cost(&json!({ "PlanCost": "N/A", "eDesc": { "PlanCost": "N/A" } })), None);
+    }
 
     fn fixture(name: &str) -> Value {
         let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));

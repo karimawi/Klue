@@ -562,6 +562,7 @@ pub(crate) fn mobile_usage(
         package_name_ar: None,
         balance_egp: line.balance,
         owed_egp: None,
+        renewal_egp: None,
         bundles,
         subscribed_at: main_start,
         renews_at,
@@ -907,6 +908,7 @@ pub(crate) fn home_internet_usage(
 
     let first = bundles.first().ok_or_else(|| FetchError::Unexpected("Orange returned no quota for this landline".into()))?;
     let package_name = package.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| first.name.clone());
+    let renewal_egp = package.as_ref().and_then(|p| dsl_price(&p.name));
     let renews_at = package.as_ref().and_then(|p| p.expires_at).or(first.expires_at);
     Ok(Usage {
         owner_name: landline.owner_name.clone().or(account_name),
@@ -914,6 +916,7 @@ pub(crate) fn home_internet_usage(
         package_name_ar: None,
         balance_egp: None,
         owed_egp: None,
+        renewal_egp,
         bundles,
         subscribed_at: None,
         renews_at,
@@ -930,6 +933,13 @@ pub(crate) fn home_internet_usage(
         },
         payments: None,
     })
+}
+
+/// Home internet packages are named for their price without VAT: "Home Internet 660" is the
+/// 500 GB package at 660 pounds.
+fn dsl_price(name: &str) -> Option<f64> {
+    static PRICE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^home\s+(?:internet|dsl)\s+(\d+(?:\.\d+)?)$").ok());
+    PRICE.as_ref()?.captures(name.trim())?[1].parse().ok().filter(|p: &f64| *p > 0.0)
 }
 
 /// A home internet package or add-on: `Balance` (its size), `Consumed` and `Remaining` in
@@ -1194,6 +1204,9 @@ mod tests {
         assert_eq!((landline.owner_name.as_deref(), landline.status.as_deref()), (Some("Mostafa Hassan Ali"), Some("Active")));
 
         let usage = home_internet_usage(&fixture("or_dsl_usage.json"), &landline, Some("Account Holder".into()), Utc::now()).unwrap();
+        // "Home Internet 660" costs 660 without VAT.
+        assert_eq!(usage.renewal_egp, Some(660.0));
+        assert_eq!((dsl_price("Home DSL 410"), dsl_price("Extra Quota 20 GB")), (Some(410.0), None));
         // Bytes in GB of 2^30 bytes: the 500 GB package and the one add-on with something
         // left. The six used-up add-ons are dropped.
         let rows: Vec<_> = usage.bundles.iter().map(|b| (b.name.as_str(), b.kind, b.unit, (b.remaining * 100.0).round() / 100.0, b.total, b.key.as_str())).collect();

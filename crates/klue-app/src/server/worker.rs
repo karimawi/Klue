@@ -220,7 +220,13 @@ impl Server {
                 return Ok(());
             };
             match &next {
-                Pending::Ops { ops } => self.client.ops(ops).await?,
+                Pending::Ops { ops } => {
+                    // A server from before 0.7 refuses a batch with a change it doesn't know.
+                    let ops: Vec<Op> = ops.iter().filter(|op| self.understands(op)).cloned().collect();
+                    if !ops.is_empty() {
+                        self.client.ops(&ops).await?;
+                    }
+                }
                 Pending::Lines { ids } => {
                     let typed = self.typed.lock().map(|t| t.clone()).unwrap_or_default();
                     let copy = engine.copy_of(ids, &typed);
@@ -247,6 +253,20 @@ impl Server {
                 q.pop_front();
                 self.save_queue(&q);
             }
+        }
+    }
+
+    /// Whether the server knows `op`. Changes added in later versions are listed here.
+    fn understands(&self, op: &Op) -> bool {
+        let at_least = |min: [u64; 3]| {
+            self.status().health.is_none_or(|h| {
+                let v: Vec<u64> = h.version.split(['.', '-']).take(3).filter_map(|n| n.parse().ok()).collect();
+                v.as_slice() >= min.as_slice()
+            })
+        };
+        match op {
+            Op::SetVat { .. } => at_least([0, 7, 0]),
+            _ => true,
         }
     }
 

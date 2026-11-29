@@ -164,6 +164,26 @@ pub fn date_range(from: DateTime<Utc>, to: DateTime<Utc>, lang: Lang) -> String 
     }
 }
 
+/// Under a balance: "Recharge 274.70 EGP + VAT to renew", or with VAT "Recharge 313.16 EGP to
+/// renew, VAT included"; "Enough for the next renewal" when the balance covers it. `short`
+/// is for the report's narrow columns: "Recharge 274.70 + VAT".
+pub fn recharge(needed: f64, vat_included: bool, short: bool, lang: Lang) -> String {
+    if needed <= 0.0 {
+        return pick(lang, if short { "Enough to renew" } else { "Enough for the next renewal" }, if short { "يكفي للتجديد" } else { "الرصيد يكفي للتجديد القادم" }).into();
+    }
+    let m = klue_core::format::money(if vat_included { klue_core::format::with_vat(needed) } else { needed });
+    match (ar(lang), vat_included, short) {
+        (false, false, false) => format!("Recharge {m} EGP + VAT to renew"),
+        (false, true, false) => format!("Recharge {m} EGP to renew, VAT included"),
+        (true, false, false) => format!("اشحن {m} جنيه + الضريبة للتجديد"),
+        (true, true, false) => format!("اشحن {m} جنيه شاملة الضريبة للتجديد"),
+        (false, false, true) => format!("Recharge {m} + VAT"),
+        (false, true, true) => format!("Recharge {m} with VAT"),
+        (true, false, true) => format!("اشحن {m} + الضريبة"),
+        (true, true, true) => format!("اشحن {m} بالضريبة"),
+    }
+}
+
 /// What went wrong the last time a line was checked, in a few words.
 pub fn problem(e: &FetchError, lang: Lang) -> &'static str {
     match e {

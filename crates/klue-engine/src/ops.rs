@@ -36,6 +36,8 @@ pub enum Op {
     SetRefreshAll { every: RefreshEvery },
     /// The alert settings for all numbers.
     SetAlertDefaults { alerts: AlertDefaults },
+    /// Recharge amounts with VAT, or the carriers' prices without it. New in 0.7.
+    SetVat { included: bool },
     /// Gives every number the alert settings for all numbers, with the share shown in
     /// Settings.
     ApplyAlertDefaults,
@@ -96,6 +98,7 @@ pub fn apply(data: &mut AppData, op: &Op) {
         Op::MoveAccount { id, onto } => data.move_account(id, onto),
         Op::SetRefreshAll { every } => data.settings.refresh = *every,
         Op::SetAlertDefaults { alerts } => data.settings.alerts = alerts.clone(),
+        Op::SetVat { included } => data.settings.vat_included = *included,
         Op::ApplyAlertDefaults => {
             data.settings.alerts.percent = Some(data.settings.alerts.percent_or_default());
             data.apply_alert_defaults();

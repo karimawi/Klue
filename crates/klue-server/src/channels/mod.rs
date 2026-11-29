@@ -183,7 +183,8 @@ pub async fn captcha(state: &Arc<State>, id: &str, image: &[u8]) {
 /// How messages and pictures look: the server's language and clock, now, its name.
 pub fn look(state: &State, lang: Option<Lang>) -> Look {
     let s = state.settings();
-    Look { lang: lang.unwrap_or(s.lang), clock: s.clock, now: Utc::now(), server: Some(s.name) }
+    let vat_included = state.engine.snapshot().data.settings.vat_included;
+    Look { lang: lang.unwrap_or(s.lang), clock: s.clock, now: Utc::now(), server: Some(s.name), vat_included }
 }
 
 /// Every line that isn't archived: what a report saved from the app covers.

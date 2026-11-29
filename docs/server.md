@@ -124,7 +124,11 @@ appear once a server is connected.
 | Reports | The period, the daily report's time, the language | Server |
 
 Refresh interval and carrier order also move to the server, since the server is what
-refreshes.
+refreshes. So does **Recharge amounts** (Settings → General): the recharge a line needs to
+renew is shown without VAT, as carriers price their packages, or with Egypt's 14% VAT, and
+the server's messages and reports follow it. A server older than 0.7 isn't sent it, since
+it would refuse the change; once updated, a server skips any change it doesn't know rather
+than refusing the rest.
 
 Settings from 0.6 are carried over when the server starts: the alerts and daily report set
 for Telegram as a whole go to each linked chat, email's recipients become one destination,

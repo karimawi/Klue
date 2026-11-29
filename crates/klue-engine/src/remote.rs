@@ -61,17 +61,21 @@ pub struct SharedSettings {
     pub refresh: RefreshEvery,
     pub carrier_order: Vec<Carrier>,
     pub alerts: AlertDefaults,
+    /// Recharge amounts with VAT; the server's messages and reports follow it too.
+    #[serde(default)]
+    pub vat_included: bool,
 }
 
 impl SharedSettings {
     pub fn of(s: &Settings) -> Self {
-        Self { refresh: s.refresh, carrier_order: s.carrier_order.clone(), alerts: s.alerts.clone() }
+        Self { refresh: s.refresh, carrier_order: s.carrier_order.clone(), alerts: s.alerts.clone(), vat_included: s.vat_included }
     }
 
     pub fn apply_to(&self, s: &mut Settings) {
         s.refresh = self.refresh;
         s.carrier_order = self.carrier_order.clone();
         s.alerts = self.alerts.clone();
+        s.vat_included = self.vat_included;
     }
 }
 

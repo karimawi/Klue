@@ -103,6 +103,8 @@ pub struct Settings {
     pub skipped_update: Option<String>,
     /// The version whose disclaimer was accepted.
     pub accepted_disclaimer: Option<String>,
+    /// Recharge amounts with VAT (what's paid at the counter) instead of the carriers' prices.
+    pub vat_included: bool,
 }
 
 impl Default for Settings {
@@ -118,6 +120,7 @@ impl Default for Settings {
             alerts: AlertDefaults::default(),
             skipped_update: None,
             accepted_disclaimer: None,
+            vat_included: false,
         }
     }
 }
@@ -1245,6 +1248,7 @@ mod tests {
             package_name_ar: None,
             balance_egp: None,
             owed_egp: None,
+            renewal_egp: None,
             bundles,
             subscribed_at: None,
             renews_at: None,

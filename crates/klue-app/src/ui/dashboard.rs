@@ -377,6 +377,10 @@ fn money_and_line<'a>(ctx: &Ctx<'a>, usage: &'a Usage) -> El<'a> {
         let owed = column![ctx.text(i18n::owed(owed, ctx.lang), 13.5, Weight::Semibold, p.danger), ctx.muted(s.owed_note, 12.0)];
         balance = balance.push(owed.spacing(1).align_x(ctx.start()));
     }
+    // What renewing takes, whenever the package's price is known.
+    if let Some(needed) = usage.recharge_needed() {
+        balance = balance.push(ctx.muted(i18n::recharge_to_renew(needed, ctx.app.snap.data.settings.vat_included, ctx.lang), 12.5));
+    }
 
     let info = &usage.info;
     let mut pairs: Vec<(&str, String)> = Vec::new();

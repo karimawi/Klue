@@ -295,6 +295,7 @@ mod tests {
             package_name_ar: None,
             balance_egp: None,
             owed_egp: None,
+            renewal_egp: None,
             bundles: vec![bundle.clone()],
             subscribed_at: None,
             renews_at: None,

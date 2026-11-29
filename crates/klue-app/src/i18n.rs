@@ -1009,6 +1009,22 @@ pub fn state_name(state: BundleState, lang: Lang) -> Option<&'static str> {
 }
 
 /// "104.50 EGP owed" / "عليك 104.50 جنيه", under the balance.
+/// Under the balance: "Recharge 274.70 EGP + VAT to renew", or with VAT "Recharge 313.16 EGP
+/// to renew, VAT included"; "Enough for the next renewal" when the balance covers it.
+pub fn recharge_to_renew(needed: f64, vat_included: bool, lang: Lang) -> String {
+    let ar = is_ar(lang);
+    if needed <= 0.0 {
+        return (if ar { "الرصيد يكفي للتجديد القادم" } else { "Enough for the next renewal" }).into();
+    }
+    let m = format::money(if vat_included { format::with_vat(needed) } else { needed });
+    match (ar, vat_included) {
+        (false, false) => format!("Recharge {m} EGP + VAT to renew"),
+        (false, true) => format!("Recharge {m} EGP to renew, VAT included"),
+        (true, false) => format!("اشحن {m} جنيه + الضريبة للتجديد"),
+        (true, true) => format!("اشحن {m} جنيه شاملة الضريبة للتجديد"),
+    }
+}
+
 pub fn owed(amount: f64, lang: Lang) -> String {
     let m = format::money(amount);
     match lang {

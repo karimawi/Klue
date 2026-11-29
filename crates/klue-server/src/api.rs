@@ -187,7 +187,19 @@ async fn events(Axum(state): Shared, headers: HeaderMap) -> SseBody<impl Stream<
     SseBody::new(body).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
 }
 
-async fn ops(Axum(state): Shared, Extension(who): Extension<Who>, Json(ops): Json<Vec<Op>>) -> StatusCode {
+async fn ops(Axum(state): Shared, Extension(who): Extension<Who>, Json(ops): Json<Vec<serde_json::Value>>) -> StatusCode {
+    // A change from a newer app that this server doesn't know is skipped, so the ones after
+    // it aren't held up.
+    let ops: Vec<Op> = ops
+        .into_iter()
+        .filter_map(|v| match serde_json::from_value::<Op>(v) {
+            Ok(op) => Some(op),
+            Err(e) => {
+                tracing::warn!("skipped a change from {who} that this server doesn't know: {e}");
+                None
+            }
+        })
+        .collect();
     let kinds: Vec<String> = ops.iter().filter_map(|op| serde_json::to_value(op).ok()?.get("op")?.as_str().map(String::from)).collect();
     tracing::debug!("changes from {who}: {}", kinds.join(", "));
     for op in ops {
