@@ -777,7 +777,10 @@ fn command<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, cmd: &'a str) -> El<'a> {
     .style(theme::outline(p, 7.0))
     .on_press(wrap(Msg::Copy(cmd.to_string())));
     // Commands read left to right in both languages.
-    let text = container(iced::widget::text(cmd).size(12.5).font(crate::assets::numbers(Weight::Normal)).color(p.tx)).width(Length::Fill).align_x(iced::alignment::Horizontal::Left);
+    // An address longer than the line breaks where it must.
+    let text = container(iced::widget::text(cmd).size(12.5).font(crate::assets::numbers(Weight::Normal)).color(p.tx).wrapping(iced::widget::text::Wrapping::WordOrGlyph))
+        .width(Length::Fill)
+        .align_x(iced::alignment::Horizontal::Left);
     container(row![text, copy].spacing(10).align_y(Alignment::Center)).padding([8, 8]).style(move |_| theme::outlined(p.sf, p.dvs, 9.0)).into()
 }
 

@@ -16,6 +16,9 @@ pub enum AlertEvent {
         /// Which of the bundle's thresholds, when it isn't the first.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<String>,
+        /// The bundle's lowest threshold: no alert comes after this one before it runs out.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        last: bool,
     },
     /// The package renews within the reminder window.
     RenewalSoon { account_id: String, renews_at: DateTime<Utc> },
@@ -62,8 +65,10 @@ pub fn due(account: &Account, now: DateTime<Utc>) -> Vec<AlertEvent> {
         }
         // The lowest threshold reached. One that drops past several between two checks gets
         // the one alert, and the higher ones don't follow.
-        if let Some((threshold, at)) = alert.steps(bundle).into_iter().find(|(units, _)| bundle.remaining <= *units) {
-            events.push(AlertEvent::QuotaLow { account_id: account.id.clone(), bundle: bundle.clone(), threshold, at });
+        let steps = alert.steps(bundle);
+        if let Some(i) = steps.iter().position(|(units, _)| bundle.remaining <= *units) {
+            let (threshold, at) = steps[i].clone();
+            events.push(AlertEvent::QuotaLow { account_id: account.id.clone(), bundle: bundle.clone(), threshold, at, last: i == 0 });
         }
     }
 
@@ -129,7 +134,7 @@ mod tests {
         let mut a = account(1.5, Duration::days(10));
         let events = due(&a, Utc::now());
         assert_eq!(events.len(), 1);
-        assert!(matches!(events[0], AlertEvent::QuotaLow { threshold, .. } if threshold == 2.0));
+        assert!(matches!(events[0], AlertEvent::QuotaLow { threshold, last: true, .. } if threshold == 2.0), "a bundle's only alert is its last");
         a.mark_fired(events[0].key());
         assert!(due(&a, Utc::now()).is_empty());
     }
@@ -198,17 +203,17 @@ mod tests {
         };
         set(&mut a, 3.5);
         let first = fire(&mut a);
-        assert!(matches!(first.as_slice(), [AlertEvent::QuotaLow { threshold, at: None, .. }] if (*threshold - 4.0).abs() < 1e-9));
+        assert!(matches!(first.as_slice(), [AlertEvent::QuotaLow { threshold, at: None, last: false, .. }] if (*threshold - 4.0).abs() < 1e-9));
         assert!(fire(&mut a).is_empty(), "once is enough");
         set(&mut a, 0.8);
         let second = fire(&mut a);
-        assert!(matches!(second.as_slice(), [AlertEvent::QuotaLow { threshold, at: Some(at), .. }] if (*threshold - 1.0).abs() < 1e-9 && at == "1"));
+        assert!(matches!(second.as_slice(), [AlertEvent::QuotaLow { threshold, at: Some(at), last: true, .. }] if (*threshold - 1.0).abs() < 1e-9 && at == "1"));
 
         // A line that drops past both at once hears about the lower one only.
         let mut b = account(15.0, Duration::days(10));
         b.alerts.bundles.insert("mobile-data".into(), BundleAlert { enabled: true, value: 20.0, mode: ThresholdMode::Percent, more: vec![Threshold { value: 1.0, mode: ThresholdMode::Amount }] });
         set(&mut b, 0.5);
-        assert_eq!(fire(&mut b).len(), 1);
+        assert!(matches!(fire(&mut b).as_slice(), [AlertEvent::QuotaLow { last: true, .. }]));
         assert!(fire(&mut b).is_empty());
     }
 

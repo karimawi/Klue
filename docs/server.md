@@ -40,6 +40,65 @@ and settings from an older version are brought up to date when the new one start
 restarts, the apps show the server as away and keep the changes made in them until it's
 back.
 
+On the VPS, this does it all:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/karimawi/Klue/main/crates/klue-server/update.sh | sudo bash
+```
+
+The script reads how the server was started from its container, so it doesn't matter if that
+wasn't with the line above: another port or `KLUE_PORT`, the data in a folder on the machine
+or in a volume Docker named itself, another `KLUE_DATA`, a container name of your own, extra
+networks, limits and labels all carry over. It shows what it found and the version it would
+update to, and asks before going on. Then it:
+
+1. makes the new version's container beside the old one, without starting it, and checks it
+   has the same options;
+2. stops the server and backs its data up to `klue-backups` in the home folder (`/root` with
+   `sudo`), as a `.tar` file only its owner can read;
+3. starts the new version with the same data, and checks it answers with the same key and
+   certificate;
+4. removes the old container and its image. The volume or folder the data is in stays as it
+   is.
+
+If the new version doesn't start, or starts without the server's key, the old one is put back
+with its data as it was, and the script shows what the new one printed. Stopping the script
+with Ctrl+C puts it back too. Data that was inside the container itself moves to a volume of
+its own, `klue-data`.
+
+A server pinned to a version (`klue-server:0.7.0`) moves to the newest, pinned the same way.
+One that Docker Compose started is updated through Compose, so it stays Compose's; when the
+compose file names a version, the script offers to change it there, and keeps a copy of the
+file beside the backup. `sudo` can go where your user can run `docker`.
+
+Options go after `bash -s --`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/karimawi/Klue/main/crates/klue-server/update.sh | sudo bash -s -- --dry-run
+```
+
+| Option | What it does |
+| --- | --- |
+| `--dry-run` | Shows what it found and the `docker create` line it would use, and changes nothing |
+| `--name NAME` | The server's container, when there's more than one |
+| `--version 0.7.1` | That version instead of the newest |
+| `--image IMAGE` | Another image: a mirror, or one built on the machine |
+| `--no-pull` | Uses the image already on the machine, one you built, say |
+| `--backup-dir DIR` | Where the backup goes |
+| `--keep-old-image` | Leaves the old version's image on the machine |
+| `--yes` | Goes ahead without asking, to run it from cron or another script |
+| `--force` | Replaces the container even when it's up to date, or when one of its options can't be carried over |
+
+The backup holds the key and the vault key, so anyone who has it can use the server and read
+the saved passwords. Keep it private, and delete it once the new version is working.
+
+Update Klue on your computers too. Until a computer is updated, don't change the server's
+settings from it: an app older than the server doesn't know the newer settings, and saving
+from it would leave them out. Settings → Server says when the server is older than the app,
+with the line above to copy.
+
+### By hand
+
 **1. See how the server was started**, since the new container needs the same data and
 options:
 
@@ -86,7 +145,8 @@ docker run -d --name klue-server --restart unless-stopped \
 `docker rm` removes the container, not its volume: the data stays where it was.
 
 **5. Check it.** `docker logs klue-server` shows the same key as before, and the new version
-in the "Klue Server starting" line. In the app, Settings → Server shows the new version and
+in the "Klue Server starting" line; `docker exec klue-server klue-server version` prints the
+version too, from 0.7.1 on. In the app, Settings → Server shows the new version and
 Online; the lines, their history, the Telegram chats, email and webhooks are as they were.
 
 ```sh
@@ -95,17 +155,15 @@ docker logs klue-server
 
 **6. Tidy up.** `docker image prune -f` removes the old image.
 
-Update Klue on your computers too. Until a computer is updated, don't change the server's
-settings from it: an app older than the server doesn't know the newer settings, and saving
-from it would leave them out. With Docker Compose, `docker compose pull` then
-`docker compose up -d` does steps 2 and 4, keeping the volumes the compose file names.
+With Docker Compose, `docker compose pull` then `docker compose up -d` does steps 2 and 4,
+keeping the volumes the compose file names.
 
 ### Going back
 
-If the new version misbehaves, the previous one can run again with the backup from step 3.
-Use the backup rather than the data as it is now, since the new version may have changed
-the files. Each version's image is tagged with its number; put the version you had in place
-of `0.6.0`, and your backup's folder in place of `klue-backup-2026-11-29`:
+If the new version misbehaves, the previous one can run again with the backup made before
+updating. Use the backup rather than the data as it is now, since the new version may have
+changed the files. Each version's image is tagged with its number; put the version you had
+in place of `0.6.0`, and your backup's folder in place of `klue-backup-2026-11-29`:
 
 ```sh
 docker stop klue-server
@@ -115,6 +173,13 @@ docker create --name klue-server --restart unless-stopped \
   -p 8443:8443 -v klue-data:/data ghcr.io/karimawi/klue-server:0.6.0
 docker cp ./klue-backup-2026-11-29/. klue-server:/data
 docker start klue-server
+```
+
+The script's backup is a `.tar` file named after the version it was made on, which is the one
+to go back to. In place of the `docker cp` line above, it goes in with:
+
+```sh
+docker cp -a - klue-server:/ < /root/klue-backups/klue-server-0.6.0-20261129-104500.tar
 ```
 
 Anything changed after the update (a line added, a setting saved) isn't in the backup, so
@@ -246,7 +311,7 @@ after `klue-server new-key`.
 Connected, it shows:
 
 - the name (editable), address and version, with an update notice if the server is older
-  than the app;
+  than the app, and the line that [updates it](#updating) to copy;
 - **Health**: OK, or what's wrong (lines failing to refresh, a channel failing to send, the
   disk filling up);
 - **Uptime** since the container started, and the time of the last refresh;
@@ -341,6 +406,9 @@ the destination's lines: what's left of the main bundle, the share left, when it
 the balance. The PDF report of the same lines is attached.
 Plain text is sent alongside the HTML for clients that don't show HTML.
 
+The email for a bundle's last alert, the lowest of its points or its only one, is marked as
+high importance, which Outlook, Apple Mail and Thunderbird show. Gmail has no such mark.
+
 ## Webhooks
 
 Any number, each with a name, a kind, its URL, its lines and what it gets (alerts, the daily
@@ -381,11 +449,12 @@ The server keeps little, and keeps it from growing:
   does it at once.
 
 Docker keeps what the server prints, too, and by default never trims it. The `docker run`
-line above caps it at three files of 10 MB. A container started without those options gets
-them by being replaced the way an update replaces it ([Updating](#updating), steps 1, 3 and
-4), which keeps its data.
+line above caps it at three files of 10 MB. A container started without them gets them from
+the [update script](#updating), which keeps its data, or by being replaced the same way by
+hand ([steps 1, 3 and 4](#by-hand)).
 
-Pulling a new image leaves the old one behind; `docker image prune -f` removes it.
+The update script removes the old version's image. Pulling one by hand leaves the old one
+behind, and `docker image prune -f` removes it.
 
 ## The server's log
 

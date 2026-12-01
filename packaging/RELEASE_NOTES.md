@@ -2,20 +2,10 @@ Klue keeps the quota, balance and renewal date of your Egyptian telecom lines in
 
 This is a beta. If something looks off, please open an issue.
 
-## New in 0.7.0
-- Under each line's balance, what to recharge before its package renews: the price beyond the balance, plus anything owed. Carriers price packages without Egypt's 14% VAT, so amounts are shown without it, owed amounts too; Settings → General → Recharge amounts shows them with VAT instead. Klue Server's pictures, reports and messages show it too
-- Each Telegram chat, email destination and webhook has its own lines: it gets alerts for those lines and a daily report of those lines only, and a Telegram chat only sees and refreshes the lines shared with it
-- Email has destinations: the daily report and alerts can go to several addresses, each with its own lines and its own choice of alerts
-- A bundle can alert more than once: at 20% and again at 10%, say, or at 5 GB and at 1 GB. Each alert is sent once a cycle, and the dashboard marks each one on the meter. Alerts for all numbers in Settings can have extra shares too
-- A line whose last refresh failed has a caution sign on Home, in its tab and next to its name, saying what went wrong and when. Klue Server's pictures, reports and messages show it too
-- Settings → Server → Health shows how busy the VPS's CPU is and how much of its memory is in use, with nothing more to set up on the machine
-- Settings → Server → Storage shows what the server keeps and the space left on its disk, with Clean up now. Pictures and reports are never kept, and anything left behind is cleaned up every day
-- The command that starts Klue Server now caps Docker's own log at 30 MB; docs/server.md shows how to cap it on a server started before
-- Started with --debug, Klue's console shows Klue Server's log among its own, each of its lines with a cloud. Keys, passwords, tokens and webhook addresses never appear in it
-- The lines picked for reports in 0.6 become each chat's, destination's and webhook's lines, so their alerts follow those lines too
-- Demo mode has a line that can't be refreshed, to show what that looks like
-- WE landlines and mobile lines say that they're read through your home internet account's access to them: if that access is lost or cancelled in the WE app, Klue can't read them anymore
-- The update dialog lists what each version brought, newest first, down to yours, each opening and closing on its own
+## New in 0.7.1
+- Klue Server updates with one command, which reads how it was started (another port, a folder for the data, Docker Compose…) and starts the new version the same way. It backs the data up first, and puts the old version back if the new one doesn't answer with the same key. Settings → Server shows the command when the server is older than the app; docs/server.md says more
+- Email marks a bundle's last alert, the lowest of its points or its only one, as high importance, which Outlook, Apple Mail and Thunderbird show
+- klue-server version prints the server's version, and its Docker image is labelled with it
 
 <!-- The app's update dialog stops here. -->
 

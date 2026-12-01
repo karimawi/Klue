@@ -6,6 +6,8 @@
 #   docker logs klue-server
 #
 # TZ sets when the daily report goes out; Klue's carriers are Egyptian, so Cairo by default.
+# `--build-arg VERSION=<the version in Cargo.toml>` labels the image with its version, which
+# update.sh reads; the release workflow passes it.
 
 FROM rust:1-bookworm AS build
 # BoringSSL, the carriers' TLS, builds with CMake, and its bindings with Clang.
@@ -22,3 +24,8 @@ VOLUME /data
 EXPOSE 8443
 HEALTHCHECK --interval=1m --timeout=5s --start-period=20s CMD ["klue-server", "health"]
 ENTRYPOINT ["klue-server"]
+# Last, so a new version number doesn't make Docker install the packages again.
+ARG VERSION=""
+LABEL org.opencontainers.image.title="Klue Server" \
+      org.opencontainers.image.source="https://github.com/karimawi/Klue" \
+      org.opencontainers.image.version="$VERSION"

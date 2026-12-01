@@ -614,9 +614,9 @@ pub fn version(v: &str, lang: Lang) -> String {
 
 pub fn older_server(v: &str, lang: Lang) -> String {
     if ar(lang) {
-        format!("يعمل الخادم بالإصدار {v}، وهو أقدم من هذا التطبيق. حدّثه بـ docker pull ثم أعد تشغيل الحاوية.")
+        format!("يعمل الخادم بالإصدار {v}، وهو أقدم من هذا التطبيق. لتحديثه مع الاحتفاظ ببياناته وطريقة تشغيله، شغّل هذا على الخادم:")
     } else {
-        format!("The server runs {v}, older than this app. Update it with docker pull, then restart the container.")
+        format!("The server runs {v}, older than this app. To update it, keeping its data and the way it was started, run this on the server:")
     }
 }
 

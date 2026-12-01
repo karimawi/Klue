@@ -33,6 +33,8 @@ pub const RUN: &str = "docker run -d --name klue-server --restart unless-stopped
 const STORAGE_DOCS: &str = "https://github.com/karimawi/Klue/blob/main/docs/server.md#storage";
 pub const LOGS: &str = "docker logs klue-server";
 pub const START: &str = "docker start klue-server";
+/// Updates the server where it runs, keeping its data and how it was started.
+pub const UPDATE: &str = "curl -fsSL https://raw.githubusercontent.com/karimawi/Klue/main/crates/klue-server/update.sh | sudo bash";
 
 pub struct ConnectForm {
     address: String,
@@ -387,7 +389,7 @@ fn connected<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, current: &server::Server) -
     if let Some(h) = &health
         && older(&h.version)
     {
-        page = page.push(outcome(ctx, false, words::older_server(&h.version, ctx.lang)));
+        page = page.push(column![outcome(ctx, false, words::older_server(&h.version, ctx.lang)), command(ctx, f, UPDATE)].spacing(8).align_x(ctx.start()));
     }
 
     if !status.online && status.problem.is_some() {
