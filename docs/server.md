@@ -406,6 +406,9 @@ the destination's lines: what's left of the main bundle, the share left, when it
 the balance. The PDF report of the same lines is attached.
 Plain text is sent alongside the HTML for clients that don't show HTML.
 
+The email for a bundle's last alert, the lowest of its points or its only one, is marked as
+high importance, which Outlook, Apple Mail and Thunderbird show. Gmail has no such mark.
+
 ## Webhooks
 
 Any number, each with a name, a kind, its URL, its lines and what it gets (alerts, the daily

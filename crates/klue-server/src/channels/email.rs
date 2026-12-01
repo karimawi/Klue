@@ -11,7 +11,10 @@ use klue_engine::remote::{EmailSettings, SmtpSecurity, secret};
 use klue_report::{Look, SITE, words};
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
-    message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType},
+    message::{
+        Attachment, Mailbox, MultiPart, SinglePart,
+        header::{ContentType, Header, HeaderName, HeaderValue},
+    },
     transport::smtp::authentication::Credentials,
 };
 
@@ -32,6 +35,44 @@ pub struct Mail {
     pub html: String,
     pub text: String,
     pub attachment: Option<(String, Vec<u8>)>,
+    /// Sent as high importance: a bundle's last alert before it runs out.
+    pub important: bool,
+}
+
+/// `X-Priority: 1` and `Importance: High` are what Outlook, Apple Mail and Thunderbird show as
+/// high importance. Gmail has no such mark.
+#[derive(Clone)]
+struct XPriority;
+
+impl Header for XPriority {
+    fn name() -> HeaderName {
+        HeaderName::new_from_ascii_str("X-Priority")
+    }
+
+    fn parse(_: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Self)
+    }
+
+    fn display(&self) -> HeaderValue {
+        HeaderValue::new(Self::name(), "1 (Highest)".into())
+    }
+}
+
+#[derive(Clone)]
+struct Importance;
+
+impl Header for Importance {
+    fn name() -> HeaderName {
+        HeaderName::new_from_ascii_str("Importance")
+    }
+
+    fn parse(_: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Self)
+    }
+
+    fn display(&self) -> HeaderValue {
+        HeaderValue::new(Self::name(), "High".into())
+    }
 }
 
 fn esc(s: &str) -> String {
@@ -125,7 +166,8 @@ pub fn alert_mail(account: &Account, event: &AlertEvent, look: &Look) -> Mail {
         text.push('\n');
     }
     text.push_str(&format!("\n{} Klue ({SITE})\n", text::sent_by(lang)));
-    Mail { html: page(look, &subject, &content), subject, text, attachment: None }
+    let important = matches!(event, AlertEvent::QuotaLow { last: true, .. });
+    Mail { html: page(look, &subject, &content), subject, text, attachment: None, important }
 }
 
 /// The daily report: a table of every line, and the PDF.
@@ -197,7 +239,7 @@ pub fn report_mail(lines: &[Account], look: &Look, pdf: Vec<u8>) -> Mail {
         attached = words::pick(lang, "Every line, with its graphs, is in the PDF attached.", "كل الخطوط ورسومها في ملف PDF المرفق."),
     );
     text.push_str(&format!("\n{}\n{} Klue ({SITE})\n", words::pick(lang, "Every line, with its graphs, is in the PDF attached.", "كل الخطوط ورسومها في ملف PDF المرفق."), text::sent_by(lang)));
-    Mail { html: page(look, &subject, &content), subject, text, attachment: Some((text::report_file(look), pdf)) }
+    Mail { html: page(look, &subject, &content), subject, text, attachment: Some((text::report_file(look), pdf)), important: false }
 }
 
 pub fn test_mail(look: &Look) -> Mail {
@@ -208,7 +250,7 @@ pub fn test_mail(look: &Look) -> Mail {
         r#"<h1 style="margin:0 0 6px;font:800 22px/1.3 {f};color:{INK}">✅ {subject}</h1><p style="margin:0;font:400 14px/1.5 {f};color:{MUTED}">{body}</p>"#,
         body = words::pick(lang, "Email from Klue Server works. Alerts and the daily report will come to this address.", "البريد من Klue Server يعمل. ستصل التنبيهات والتقرير اليومي إلى هذا العنوان.")
     );
-    Mail { html: page(look, &subject, &content), text: format!("{subject}\n"), subject, attachment: None }
+    Mail { html: page(look, &subject, &content), text: format!("{subject}\n"), subject, attachment: None, important: false }
 }
 
 /// The message as sent: plain text and HTML, the logo inline, and the attachment.
@@ -219,6 +261,9 @@ pub fn message(settings: &EmailSettings, to: &[String], mail: Mail) -> Result<Me
         return Err("there's no recipient".into());
     }
     let mut builder = Message::builder().from(from).subject(mail.subject);
+    if mail.important {
+        builder = builder.header(XPriority).header(Importance);
+    }
     for to in to {
         builder = builder.to(to.parse::<Mailbox>().map_err(|e| format!("{to}: {e}"))?);
     }
@@ -270,9 +315,16 @@ mod tests {
             let look = Look { lang, clock: Clock::H24, now: Utc::now(), server: Some("Home VPS".into()), vat_included: false };
             let account = &data.accounts[1];
             let bundle = account.main_bundle().unwrap().clone();
-            let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle, threshold: 5.0, at: None };
+            let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle, threshold: 5.0, at: None, last: false };
             let alert = alert_mail(account, &event, &look);
             assert!(alert.html.contains("cid:klue-logo") && alert.html.contains(SITE) && alert.html.contains("Home VPS"));
+            // Only a bundle's last alert is marked important.
+            let plain = String::from_utf8(message(&settings, &to, alert_mail(account, &event, &look)).unwrap().formatted()).unwrap();
+            assert!(!plain.contains("X-Priority") && !plain.contains("Importance"));
+            let AlertEvent::QuotaLow { bundle, .. } = event.clone() else { unreachable!() };
+            let last = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle, threshold: 1.0, at: Some("1".into()), last: true };
+            let urgent = String::from_utf8(message(&settings, &to, alert_mail(account, &last, &look)).unwrap().formatted()).unwrap();
+            assert!(urgent.contains("X-Priority: 1 (Highest)\r\n") && urgent.contains("Importance: High\r\n"));
             let report = report_mail(&data.accounts, &look, b"%PDF-1.7 test".to_vec());
             assert!(report.html.contains("02 2358 4417") && report.text.contains("62.4"));
             let sent = String::from_utf8(message(&settings, &to, report).unwrap().formatted()).unwrap();

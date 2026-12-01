@@ -363,7 +363,7 @@ mod tests {
     fn each_service_gets_its_format_with_klues_name() {
         let data = klue_engine::demo::data();
         let account = &data.accounts[1];
-        let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle: account.main_bundle().unwrap().clone(), threshold: 5.0, at: None };
+        let event = AlertEvent::QuotaLow { account_id: account.id.clone(), bundle: account.main_bundle().unwrap().clone(), threshold: 5.0, at: None, last: true };
         let c = alert_content(account, &event, &look(Lang::En));
         let d = discord(&c);
         assert_eq!(d["username"], "Klue");
