@@ -6,6 +6,7 @@
 //!     klue-server key        show the key to paste into Klue
 //!     klue-server new-key    replace the key; every device needs the new one
 //!     klue-server health     exit 0 if the server answers (Docker's health check)
+//!     klue-server version    print the version (`--version` too)
 //!
 //! `KLUE_DATA` (default `/data`) is where it keeps everything, `KLUE_PORT` (8443) where it
 //! listens, `KLUE_ADDRESS` the address devices reach it at, to put in the key.
@@ -32,6 +33,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Other flags are ignored, so `--version` would otherwise start a server.
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("{VERSION}");
+        return ExitCode::SUCCESS;
+    }
     // `docker logs` shows what RUST_LOG asks for; the consoles' copy has the details too.
     let printed = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,klue_server=info,klue_core=info"));
     let kept = EnvFilter::new("info,klue_server=debug,klue_engine=debug,klue_core=debug");
@@ -44,7 +50,11 @@ fn main() -> ExitCode {
         Some("key") => show_key(&data_dir, port, false),
         Some("new-key") => show_key(&data_dir, port, true),
         Some("health") => health(port),
-        Some(other) => Err(format!("unknown command {other}; try key, new-key or health")),
+        Some("version") => {
+            println!("{VERSION}");
+            Ok(())
+        }
+        Some(other) => Err(format!("unknown command {other}; try key, new-key, health or version")),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
