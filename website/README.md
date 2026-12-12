@@ -6,7 +6,7 @@ The Klue website: plain HTML, CSS and a little JavaScript, no build step. Previe
 cd website && python3 -m http.server 8000
 ```
 
-The download buttons read the newest release from GitHub's API (the repository has to be public for that), and fall back to the Releases page.
+The download buttons read the newest full release from GitHub's API (a pre-release only while there's none) (the repository has to be public for that), and fall back to the Releases page.
 
 ## Deploying on Vercel
 

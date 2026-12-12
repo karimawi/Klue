@@ -218,9 +218,7 @@ pub async fn newer_than(current: &Version) -> Result<Option<Release>, FetchError
     let client = http::plain_client(Duration::from_secs(30))?;
     let list = get_json(&client, &format!("{API}/releases?per_page=30")).await?;
     let all = parse_releases(&list);
-    let mut candidates: Vec<Release> = all.iter().filter(|r| r.version > *current).cloned().collect();
-    candidates.sort_by(|a, b| b.version.cmp(&a.version));
-    for mut release in candidates {
+    for mut release in offered(&all, current) {
         let on_main = if release.target == BRANCH {
             true
         } else if is_commit(&release.target) {
@@ -237,11 +235,20 @@ pub async fn newer_than(current: &Version) -> Result<Option<Release>, FetchError
     Ok(None)
 }
 
-/// The notes of every version from `newest` down to `current`, newest first.
+/// The releases that may be offered instead of `current`, newest first. Pre-releases aren't:
+/// a release is published as one to be tried first, and offered once it's a full release.
+pub(crate) fn offered(all: &[Release], current: &Version) -> Vec<Release> {
+    let mut list: Vec<Release> = all.iter().filter(|r| !r.prerelease && r.version > *current).cloned().collect();
+    list.sort_by(|a, b| b.version.cmp(&a.version));
+    list
+}
+
+/// The notes of every version from `newest` down to `current`, newest first. Pre-releases in
+/// between are left out; `current` is kept even when it's one.
 pub(crate) fn history(all: &[Release], newest: &Version, current: &Version) -> Vec<VersionNotes> {
     let mut list: Vec<VersionNotes> = all
         .iter()
-        .filter(|r| r.version <= *newest && r.version >= *current)
+        .filter(|r| r.version <= *newest && r.version >= *current && (!r.prerelease || r.version == *current))
         .map(|r| VersionNotes { version: r.version.clone(), published: r.published, notes: own_notes(&r.notes, &r.version) })
         .collect();
     list.sort_by(|a, b| b.version.cmp(&a.version));
@@ -335,6 +342,23 @@ mod tests {
         ];
         let got: Vec<(String, String)> = history(&all, &v("0.7.0"), &v("0.5.0")).into_iter().map(|n| (n.version.to_string(), n.notes)).collect();
         assert_eq!(got, [("0.7.0".to_string(), "- C".to_string()), ("0.6.0".into(), "- B".into()), ("0.5.0".into(), "- A".into())]);
+    }
+
+    #[test]
+    fn pre_releases_arent_offered_until_theyre_full_releases() {
+        let all = parse_releases(&json!([
+            {"tag_name": "v0.9.0", "draft": false, "prerelease": true, "body": "## New in 0.9.0\n- Next", "target_commitish": "main", "assets": []},
+            {"tag_name": "v0.8.2", "draft": false, "prerelease": false, "body": "## New in 0.8.2\n- Two", "target_commitish": "main", "assets": []},
+            {"tag_name": "v0.8.1", "draft": false, "prerelease": true, "body": "## New in 0.8.1\n- One", "target_commitish": "main", "assets": []},
+            {"tag_name": "v0.8.0", "draft": false, "prerelease": false, "body": "## New in 0.8.0\n- Zero", "target_commitish": "main", "assets": []}
+        ]));
+        let tags = |list: Vec<Release>| list.into_iter().map(|r| r.tag).collect::<Vec<_>>();
+        assert_eq!(tags(offered(&all, &v("0.8.0"))), ["v0.8.2"]);
+        assert!(offered(&all, &v("0.8.2")).is_empty(), "0.9.0 is still a pre-release");
+        // The notes skip the pre-release in between, but not the version that's installed.
+        let notes = |newest: &str, current: &str| history(&all, &v(newest), &v(current)).into_iter().map(|n| n.version.to_string()).collect::<Vec<_>>();
+        assert_eq!(notes("0.8.2", "0.8.0"), ["0.8.2", "0.8.0"]);
+        assert_eq!(notes("0.8.2", "0.8.1"), ["0.8.2", "0.8.1"]);
     }
 
     #[test]

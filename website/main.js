@@ -26,11 +26,13 @@ if (mine) {
   document.querySelector(`.dl[data-file="${mine}"]`)?.classList.add("mine");
 }
 
-// Point the buttons at the newest release's files (pre-releases included).
+// Point the buttons at the newest full release's files, the one the app's updater offers too.
+// A pre-release is there to be tried first; it's only used while there's no full release.
 fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, { headers: { Accept: "application/vnd.github+json" } })
   .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
   .then((releases) => {
-    const release = releases.find((r) => !r.draft && r.assets.length);
+    const usable = releases.filter((r) => !r.draft && r.assets.length);
+    const release = usable.find((r) => !r.prerelease) ?? usable[0];
     if (!release) return;
     const version = `v${release.tag_name.replace(/^v/, "")}${release.prerelease ? " beta" : ""}`;
     document.querySelectorAll("[data-version]").forEach((el) => (el.textContent = version));
