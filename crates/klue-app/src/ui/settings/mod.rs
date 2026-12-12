@@ -923,25 +923,46 @@ fn about<'a>(ctx: &Ctx<'a>) -> El<'a> {
         app::UpdateState::Downloading { .. } | app::UpdateState::Installing { .. } => (s.update_downloading.into(), ctx.outline(s.check_updates, None).into()),
         app::UpdateState::Idle => (String::new(), ctx.outline(s.check_updates, Some(Message::CheckUpdates { manual: true })).into()),
     };
+    // The author's name opens their website.
+    let author = button(ctx.text(crate::about::AUTHOR, 13.0, Weight::Semibold, p.ac_tx)).padding([1, 4]).style(theme::link(p)).on_press(Message::OpenUrl(crate::about::AUTHOR_SITE));
     let who = column![
         ctx.row(vec![super::logo(18.0), ctx.bold("Klue", 16.0).into(), ctx.muted(i18n::version_label(crate::about::VERSION, ctx.lang), 12.5).into()]).spacing(8).align_y(Alignment::Center),
-        ctx.row(vec![ctx.muted(s.made_by, 13.0).into(), ctx.semi(crate::about::AUTHOR, 13.0).into()]).spacing(5),
+        ctx.row(vec![ctx.muted(s.made_by, 13.0).into(), author.into()]).spacing(1).align_y(Alignment::Center),
     ]
     .spacing(4)
     .align_x(ctx.start());
-    column![
-        ctx.caps(s.about),
-        gap(6.0),
-        hline(p.dv, 2.0),
-        gap(10.0),
-        ctx.row(vec![container(who).width(Length::Fill).align_x(ctx.start()).into(), link(s.repo_link, crate::about::REPO), link(s.website_link, crate::about::WEBSITE)])
-            .spacing(6)
-            .align_y(Alignment::Center),
-        gap(10.0),
-        ctx.row(vec![container(ctx.muted(status, 12.5)).width(Length::Fill).align_x(ctx.start()).into(), action]).spacing(12).align_y(Alignment::Center),
-    ]
-    .align_x(ctx.start())
-    .into()
+    let mut links = vec![container(who).width(Length::Fill).align_x(ctx.start()).into(), link(s.repo_link, crate::about::REPO), link(s.website_link, crate::about::WEBSITE)];
+    // Donate: the FUNDING.yml's link, or its links to pick from.
+    let funding = &ctx.app.funding;
+    if !funding.is_empty() {
+        let open = ctx.app.donate_open;
+        links.push(
+            button(ctx.row(vec![ctx.icon(Icon::Heart, 13.0, p.ac_tx), ctx.text(s.donate, 13.0, Weight::Semibold, p.ac_tx).into()]).spacing(6).align_y(Alignment::Center))
+                .padding([6, 10])
+                .style(move |t, status| if open { theme::ghost(p.ac_tx, p.sf, 8.0)(t, button::Status::Hovered) } else { theme::ghost(p.ac_tx, p.sf, 8.0)(t, status) })
+                .on_press(Message::Donate)
+                .into(),
+        );
+    }
+    let mut about = column![ctx.caps(s.about), gap(6.0), hline(p.dv, 2.0), gap(10.0), ctx.row(links).spacing(6).align_y(Alignment::Center)];
+    if ctx.app.donate_open && funding.len() > 1 {
+        let ways: Vec<El<'a>> = funding
+            .iter()
+            .map(|f| {
+                button(ctx.row(vec![ctx.text(&f.name, 13.0, Weight::Semibold, p.ac_tx).into(), ctx.icon(Icon::Link, 13.0, p.ac_tx)]).spacing(6).align_y(Alignment::Center))
+                    .padding([6, 10])
+                    .style(theme::outline(p, 8.0))
+                    .on_press(Message::OpenUrlOwned(f.url.clone()))
+                    .into()
+            })
+            .collect();
+        about = about.push(gap(6.0)).push(container(ctx.row(ways).spacing(6)).width(Length::Fill).align_x(ctx.end()));
+    }
+    about
+        .push(gap(10.0))
+        .push(ctx.row(vec![container(ctx.muted(status, 12.5)).width(Length::Fill).align_x(ctx.start()).into(), action]).spacing(12).align_y(Alignment::Center))
+        .align_x(ctx.start())
+        .into()
 }
 
 // ---------------------------------------------------------------------------------------

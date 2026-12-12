@@ -154,6 +154,10 @@ pub enum Message {
     OpenUrlOwned(String),
     /// `manual` from About; also shows a skipped release.
     CheckUpdates { manual: bool },
+    /// The FUNDING.yml on GitHub, read.
+    Funding(Vec<klue_core::update::FundingLink>),
+    /// The Donate button: its link, or the list of them when there are several.
+    Donate,
     UpdateChecked { manual: bool, result: Result<Option<Box<Release>>, String> },
     ShowUpdate,
     UpdateLater,
@@ -262,6 +266,10 @@ pub struct App {
     pub modal: Modal,
     pub captcha: Option<CaptchaAsk>,
     pub update: UpdateState,
+    /// Where to donate: the repository's FUNDING.yml, read from GitHub with each update check.
+    pub funding: Vec<klue_core::update::FundingLink>,
+    /// The Donate button's links are showing (when there are several).
+    pub donate_open: bool,
     /// The versions whose notes are open in the update dialog; the newest starts open.
     pub notes_open: std::collections::BTreeSet<String>,
     /// Main window size, for fitting dialogs.
@@ -344,6 +352,8 @@ impl App {
             modal: Modal::None,
             captcha: None,
             update: UpdateState::Idle,
+            funding: klue_core::update::parse_funding(about::FUNDING),
+            donate_open: false,
             notes_open: std::collections::BTreeSet::new(),
             main_size: MAIN_SIZE,
             last_tick: Utc::now(),
@@ -830,6 +840,18 @@ impl App {
                 Task::none()
             }
             Message::CheckUpdates { manual } => self.check_updates(manual),
+            Message::Funding(links) => {
+                self.funding = links;
+                self.donate_open &= self.funding.len() > 1;
+                Task::none()
+            }
+            Message::Donate => {
+                match self.funding.as_slice() {
+                    [only] => about::open_url_owned(&only.url),
+                    _ => self.donate_open = !self.donate_open,
+                }
+                Task::none()
+            }
             Message::UpdateChecked { manual, result } => self.update_checked(manual, result),
             Message::UpdateNotes(version) => {
                 if !self.notes_open.remove(&version) {
@@ -921,10 +943,19 @@ impl App {
             return Task::perform(tokio::time::sleep(Duration::from_millis(900)), move |_| Message::UpdateChecked { manual, result: result.clone() });
         }
         let current = Version::parse(about::VERSION).unwrap_or(Version { major: 0, minor: 0, patch: 0, pre: None });
-        Task::perform(
+        let update = Task::perform(
             async move { klue_core::update::newer_than(&current).await.map(|r| r.map(Box::new)).map_err(|e| e.to_string()) },
             move |result| Message::UpdateChecked { manual, result },
-        )
+        );
+        // The Donate button follows the FUNDING.yml on GitHub; without it, the one built in stays.
+        let funding = Task::perform(klue_core::update::funding(), |result| match result {
+            Ok(links) => Message::Funding(links),
+            Err(e) => {
+                tracing::debug!("couldn't read FUNDING.yml: {e}");
+                Message::Done
+            }
+        });
+        Task::batch([update, funding])
     }
 
     fn update_checked(&mut self, manual: bool, result: Result<Option<Box<Release>>, String>) -> Task<Message> {

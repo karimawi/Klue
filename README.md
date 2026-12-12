@@ -45,7 +45,7 @@
 - **Stays out of the way.** A tray quick view of every number, launch at startup, built-in updates.
 - **Klue Server.** Run Klue on your own VPS in Docker and it checks your lines around the clock, even with your computer off. It sends alerts and a daily report through a Telegram bot, email and webhooks (Discord, Slack, Google Chat, Teams, ntfy), each chat, address and webhook with the lines you give it, and keeps every computer you use Klue on in step. Set up from the app with one key; switch back any time. Sub keys show another computer some of your lines and nothing else.
 - **klue-cli.** Everything from a terminal too: your lines, refreshes, statistics, alerts, settings and the server, with JSON for scripts. See [docs/cli.md](docs/cli.md).
-- **Private.** Passwords stay in your system's credential store. Klue talks to your carrier and nothing else (apart from GitHub, to check for updates). Klue Server runs on your own machine and only contacts the carriers and the channels you set up.
+- **Private.** Passwords stay in your system's credential store. Klue talks to your carrier and nothing else (apart from GitHub, to check for updates and read the project's donate links). Klue Server runs on your own machine and only contacts the carriers and the channels you set up.
 
 ## Supported lines
 
