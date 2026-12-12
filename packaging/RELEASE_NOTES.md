@@ -2,14 +2,11 @@ Klue keeps the quota, balance and renewal date of your Egyptian telecom lines in
 
 This is a beta. If something looks off, please open an issue.
 
-## New in 0.8.0
-- Sub keys share some of your lines with another computer, and nothing else. A computer with Klue Server's own key makes them in Settings → Sub keys, each with its lines (some, or all of them, new ones too) and whether its computers may refresh them. A computer with a sub key can't see or change the server's settings; a change to its key reaches it within seconds, and a revoked key stops working at once. Sub keys need Klue Server 0.8, and the computers that use them Klue 0.8
-- When Klue Server can't be reached, Klue checks whether this computer is online at all. If it isn't, it says "No internet" instead of blaming the server, and connects again as soon as the internet is back. Without a server, a refresh with no internet leaves the line as it was instead of marking it failed, and the lines that waited go first once it's back
-- Usage keeps every past cycle and month. Next to This cycle, Cycles and Months show a bar for each, and for the one you pick its total, daily average, busiest day and busiest hour, with its days as bars or its hours as a grid. Days are kept for good and hours for over a year. Klue Server keeps them for every computer, and exports carry them
-- klue-cli does what Klue does, from a terminal: lines, refreshes, adding lines, statistics, alerts, Home groups, settings, export and import, the PDF report, and Klue Server with its sub keys, with JSON for scripts. It comes with Klue in every download and in Klue Server's image (`docker exec klue-server klue-cli lines`), and works through the app while it's open. Like the app, it signs in to carriers only once Klue's notice is accepted, which `klue-cli notice --accept` does in scripts. docs/cli.md says more
-- Vodafone's gifts and extras that it counts into a bundle, like last cycle's rollover or a gift that came with an upgrade, show on their own, with Vodafone's names for them. "Megabytes to minutes" no longer counts as internet
-- Vodafone lines show the minutes used on calls, how many went to Vodafone numbers and what calls took from the balance, and the messages, on the line's page, in pictures and on Telegram
-- Related bundles show together: add-ons, rollovers and gifts join the bundle they add to, each a brighter shade on its bar with a legend underneath, in the app, pictures and reports, and alerts and graphs follow what they add up to. Settings → General → Related bundles → Each on its own shows them apart. With Klue Server 0.8 the setting is the same on every computer
+## New in 0.8.1
+- WE payments say where each one was paid, as WE records it: the My WE app, the WE website, a point of sale, an authorized dealer and so on. In Arabic, their method and channel are in Arabic too
+- Klue offers an update only once it's a full release on GitHub. A pre-release, there to be tried first, isn't offered
+- In Settings → General → About, Website opens Klue's website and the developer's name opens wkar.im
+- A Donate button in About, with the links from the project's sponsor settings on GitHub, so they stay current without a new version
 
 <!-- The app's update dialog stops here. -->
 
