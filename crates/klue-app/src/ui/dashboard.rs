@@ -794,27 +794,29 @@ fn payments<'a>(ctx: &Ctx<'a>, usage: &'a Usage) -> El<'a> {
         None => section = section.push(container(ctx.muted(s.payments_unavailable, 13.5)).padding([6, 0])),
         Some(list) if list.is_empty() => section = section.push(container(ctx.muted(s.no_payments, 13.5)).padding([6, 0])),
         Some(list) => {
-            let cols = [Length::FillPortion(14), Length::FillPortion(16), Length::FillPortion(10), Length::FillPortion(10)];
-            let head = ctx
-                .row(
-                    [s.col_date, s.col_method, s.col_amount, s.col_balance_after]
-                        .iter()
-                        .zip(cols)
-                        .map(|(label, w)| container(ctx.caps(label)).width(w).align_x(ctx.start()).into())
-                        .collect(),
-                )
-                .spacing(16);
+            let shown = &list[..list.len().min(8)];
+            // Where each was paid, when the carrier says (WE).
+            let channels = shown.iter().any(|p| p.channel.is_some());
+            let mut cols = vec![Length::FillPortion(14), Length::FillPortion(16), Length::FillPortion(10), Length::FillPortion(10)];
+            let mut labels = vec![s.col_date, s.col_method, s.col_amount, s.col_balance_after];
+            if channels {
+                cols = vec![Length::FillPortion(13), Length::FillPortion(11), Length::FillPortion(14), Length::FillPortion(10), Length::FillPortion(10)];
+                labels.insert(2, s.col_channel);
+            }
+            let head = ctx.row(labels.iter().zip(&cols).map(|(label, w)| container(ctx.caps(label)).width(*w).align_x(ctx.start()).into()).collect()).spacing(16);
             section = section.push(container(head).padding([8, 0])).push(hline(p.dv, 2.0));
-            for payment in list.iter().take(8) {
-                let cells: Vec<El<'a>> = vec![
-                    container(ctx.body(i18n::date_short(payment.at, ctx.lang), 13.5)).width(cols[0]).align_x(ctx.start()).into(),
-                    container(ctx.body(payment.method.clone().unwrap_or_else(|| "—".into()), 13.5)).width(cols[1]).align_x(ctx.start()).into(),
-                    container(ctx.num(format!("{} {}", format::money(payment.amount_egp), s.egp), 13.5, Weight::ExtraBold, p.tx)).width(cols[2]).align_x(ctx.start()).into(),
-                    container(ctx.num(payment.balance_after.map(|b| format!("{} {}", format::money(b), s.egp)).unwrap_or_else(|| "—".into()), 13.5, Weight::Normal, p.mu))
-                        .width(cols[3])
-                        .align_x(ctx.start())
-                        .into(),
+            for payment in shown {
+                let text = |t: Option<&str>| t.unwrap_or("—").to_string();
+                let mut cells: Vec<El<'a>> = vec![
+                    ctx.body(i18n::date_short(payment.at, ctx.lang), 13.5).into(),
+                    ctx.body(text(payment.method_in(ctx.lang)), 13.5).into(),
+                    ctx.num(format!("{} {}", format::money(payment.amount_egp), s.egp), 13.5, Weight::ExtraBold, p.tx).into(),
+                    ctx.num(payment.balance_after.map(|b| format!("{} {}", format::money(b), s.egp)).unwrap_or_else(|| "—".into()), 13.5, Weight::Normal, p.mu).into(),
                 ];
+                if channels {
+                    cells.insert(2, ctx.body(text(payment.channel_in(ctx.lang)), 13.5).into());
+                }
+                let cells: Vec<El<'a>> = cells.into_iter().zip(&cols).map(|(cell, w)| container(cell).width(*w).align_x(ctx.start()).into()).collect();
                 section = section.push(container(ctx.row(cells).spacing(16)).padding([9, 0])).push(hline(p.dvs, 1.0));
             }
         }

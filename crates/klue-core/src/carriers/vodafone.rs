@@ -386,7 +386,7 @@ pub(crate) fn parse_payments(v: &Value) -> Option<Vec<Payment>> {
                     (last4.len() >= 4).then(|| format!("Card •••• {}", &last4[last4.len() - 4..]))
                 });
             let kind = j::text(&p["paymentItem"][0]["@type"]).map(|t| humanize(&t));
-            Some(Payment { at, amount_egp: amount, method: card.or(kind), reference: j::text(&p["id"]), balance_after: None })
+            Some(Payment { at, amount_egp: amount, method: card.or(kind), method_ar: None, channel: None, channel_ar: None, reference: j::text(&p["id"]), balance_after: None })
         })
         .collect();
     out.sort_by_key(|p| std::cmp::Reverse(p.at));

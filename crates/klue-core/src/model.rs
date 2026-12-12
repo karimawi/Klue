@@ -286,11 +286,29 @@ pub struct Payment {
     /// e.g. "Card •••• 0485" or "Cash".
     #[serde(default)]
     pub method: Option<String>,
+    /// `method` in Arabic, when the carrier names it in both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method_ar: Option<String>,
+    /// Where it was paid, e.g. "My WE app" or "Point of sale" (WE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_ar: Option<String>,
     #[serde(default)]
     pub reference: Option<String>,
     /// Balance after the payment, if the carrier says.
     #[serde(default)]
     pub balance_after: Option<f64>,
+}
+
+impl Payment {
+    pub fn method_in(&self, lang: Lang) -> Option<&str> {
+        self.method_ar.as_deref().filter(|_| lang == Lang::Ar).or(self.method.as_deref())
+    }
+
+    pub fn channel_in(&self, lang: Lang) -> Option<&str> {
+        self.channel_ar.as_deref().filter(|_| lang == Lang::Ar).or(self.channel.as_deref())
+    }
 }
 
 /// One line's account, as read from the carrier.

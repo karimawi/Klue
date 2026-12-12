@@ -362,8 +362,36 @@ impl WeSession {
 /// The channels the website sends to `queryRechargeLogCz`.
 const RECHARGE_CHANNELS: [&str; 15] = ["A", "0", "1", "2", "3", "4", "5", "6", "7", "11", "12", "13", "601", "702", "704"];
 
-/// Amounts are in 1/10000 EGP, like `queryBalance`; `rechargeMethod` codes are from WE's
-/// `CZ_TRANSACTION_TYPE` dictionary.
+/// A recharge's `rechargeMethod`, from WE's `CZ_TRANSACTION_TYPE` dictionary: English, Arabic.
+pub fn recharge_method(code: &str) -> Option<(&'static str, &'static str)> {
+    Some(match code {
+        "0" => ("Voucher", "كارت شحن"),
+        "1" => ("Cash", "نقدي"),
+        "2" => ("EVC", "EVC"),
+        "3" => ("Cash rollback", "التراجع النقدي"),
+        _ => return None,
+    })
+}
+
+/// Where a recharge was paid (its `channelId`), from WE's `CBS_RECHARGE_CHANNEL` dictionary:
+/// English, Arabic.
+pub fn recharge_channel(code: &str) -> Option<(&'static str, &'static str)> {
+    Some(match code {
+        "0" => ("Phone (IVR)", "الخدمات الصوتية"),
+        "1" => ("USSD code", "الكود المختصر"),
+        "2" => ("SMS", "الرسائل النصية"),
+        "3" | "702" => ("WE website", "موقع وي"),
+        "4" | "601" => ("Point of sale", "نقاط البيع"),
+        "5" | "7" => ("System", "النظام"),
+        "6" => ("Auto payment", "الدفع التلقائي"),
+        "11" => ("Online", "أونلاين"),
+        "12" | "704" => ("My WE app", "تطبيق ماي وي"),
+        "13" => ("Authorized dealer", "تاجر معتمد"),
+        _ => return None,
+    })
+}
+
+/// Amounts are in 1/10000 EGP, like `queryBalance`.
 pub(crate) fn parse_recharges(v: &Value) -> Option<Vec<Payment>> {
     if !ret_ok(v) {
         return None;
@@ -372,17 +400,16 @@ pub(crate) fn parse_recharges(v: &Value) -> Option<Vec<Payment>> {
         .as_array()?
         .iter()
         .filter_map(|r| {
-            let method = j::text(&r["rechargeMethod"]).map(|m| match m.as_str() {
-                "0" => "Voucher".to_string(),
-                "1" => "Cash".to_string(),
-                "2" => "EVC".to_string(),
-                "3" => "Cash rollback".to_string(),
-                _ => m,
-            });
+            let code = j::text(&r["rechargeMethod"]);
+            let method = code.as_deref().and_then(recharge_method);
+            let channel = j::text(&r["channelId"]).as_deref().and_then(recharge_channel);
             Some(Payment {
                 at: j::epoch_ms(&r["tradeTime"])?,
                 amount_egp: egp(j::num(&r["rechargeAmount"])?),
-                method,
+                method: method.map(|m| m.0.to_string()).or(code),
+                method_ar: method.map(|m| m.1.to_string()),
+                channel: channel.map(|c| c.0.to_string()),
+                channel_ar: channel.map(|c| c.1.to_string()),
                 reference: j::text(&r["transId"]),
                 balance_after: j::num(&r["newBalanceAmount"]).map(egp),
             })
@@ -1058,6 +1085,13 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!((list[0].amount_egp, list[0].method.as_deref(), list[0].balance_after), (100.0, Some("Voucher"), Some(168.6)));
         assert_eq!((list[1].amount_egp, list[1].method.as_deref(), list[1].reference.as_deref()), (400.0, Some("Cash"), Some("T1")));
+        // Where it was paid, in both languages; a channel WE's dictionary doesn't name is left out.
+        assert_eq!((list[1].channel.as_deref(), list[1].channel_in(crate::store::Lang::Ar), list[1].method_in(crate::store::Lang::Ar)), (Some("WE website"), Some("موقع وي"), Some("نقدي")));
+        assert_eq!((list[0].channel.as_deref(), list[0].channel_ar.as_deref()), (None, None));
+        let app = json!({"header": {"retCode": "0"}, "body": {"rechargeList": [
+            {"rechargeAmount": "1000000", "channelId": "704", "rechargeMethod": "9", "tradeTime": 1795000000000i64}]}});
+        let paid = &parse_recharges(&app).unwrap()[0];
+        assert_eq!((paid.channel.as_deref(), paid.method.as_deref(), paid.method_ar.as_deref()), (Some("My WE app"), Some("9"), None));
         assert!(parse_recharges(&json!({"header": {"retCode": "1", "retMsg": "x"}})).is_none());
         let empty = json!({"header": {"retCode": "0"}, "body": {"rechargeList": [], "totalRecord": 0}});
         assert_eq!(parse_recharges(&empty), Some(vec![]));
