@@ -7,6 +7,7 @@ This is a beta. If something looks off, please open an issue.
 - Klue offers an update only once it's a full release on GitHub. A pre-release, there to be tried first, isn't offered
 - In Settings → General → About, Website opens Klue's website and the developer's name opens wkar.im
 - A Donate button in About, with the links from the project's sponsor settings on GitHub, so they stay current without a new version
+- In Arabic, what's left reads "80.9 جيجا متبقية" everywhere, as on a line's page: Home's cards said "متبقي جيجا"
 
 <!-- The app's update dialog stops here. -->
 

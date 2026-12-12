@@ -959,9 +959,9 @@ pub fn add_numbers(n: usize, lang: Lang) -> String {
     if is_ar(lang) { format!("إضافة {n} أرقام") } else { format!("Add {n} numbers") }
 }
 
-/// "388 units left".
-pub fn left(amount: &str, lang: Lang) -> String {
-    if is_ar(lang) { format!("متبقي {amount}") } else { format!("{amount} left") }
+/// "388 units left" / "388 وحدة متبقية".
+pub fn left(v: f64, unit: Unit, lang: Lang) -> String {
+    format!("{} {}", format::amount(v, unit), left_label(unit, lang))
 }
 
 pub fn line_name(line: LineType, lang: Lang) -> &'static str {
@@ -999,18 +999,11 @@ pub fn unit_name(unit: Unit, lang: Lang) -> &'static str {
     }
 }
 
-/// "GB left" under the big number.
+/// "GB left" / "جيجا متبقية", after an amount. In Arabic the adjective comes after the unit
+/// and, as for any count of things, is feminine: "80.9 جيجا متبقية", like the reports'.
 pub fn left_label(unit: Unit, lang: Lang) -> String {
-    match lang {
-        Lang::En => format!("{} left", unit_name(unit, lang)),
-        Lang::Ar => match unit {
-            Unit::Gb => "جيجا متبقية".into(),
-            Unit::Minutes => "دقيقة متبقية".into(),
-            Unit::Sms => "رسالة متبقية".into(),
-            Unit::Units => "وحدة متبقية".into(),
-            _ => format!("{} متبقي", unit_name(unit, lang)),
-        },
-    }
+    let name = unit_name(unit, lang);
+    if is_ar(lang) { format!("{name} متبقية") } else { format!("{name} left") }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1466,14 +1459,19 @@ pub fn axis_day(dt: DateTime<Utc>, with_month: bool, lang: Lang) -> String {
 
 /// With its unit; GB under 1,000 MB is shown in MB: "3.2 GB", "350 MB".
 pub fn quantity(v: f64, unit: Unit, lang: Lang) -> String {
-    let (v, unit) = if unit == Unit::Gb && v != 0.0 && (v * 1024.0).abs() < 999.5 { (v * 1024.0, Unit::Mb) } else { (v, unit) };
+    let (v, unit) = small_in_mb(v, unit);
     format!("{} {}", format::amount_short(v, unit), unit_name(unit, lang))
 }
 
-/// "87.4 GB left" / "متبقي 87.4 جيجا".
+/// Less than a GB, in MB.
+fn small_in_mb(v: f64, unit: Unit) -> (f64, Unit) {
+    if unit == Unit::Gb && v != 0.0 && (v * 1024.0).abs() < 999.5 { (v * 1024.0, Unit::Mb) } else { (v, unit) }
+}
+
+/// "87.4 GB left" / "87.4 جيجا متبقية", for the graph.
 pub fn left_of(v: f64, unit: Unit, lang: Lang) -> String {
-    let q = quantity(v, unit, lang);
-    if is_ar(lang) { format!("متبقي {q}") } else { format!("{q} left") }
+    let (v, unit) = small_in_mb(v, unit);
+    format!("{} {}", format::amount_short(v, unit), left_label(unit, lang))
 }
 
 /// "3.2 GB used" / "تم استخدام 3.2 جيجا".
@@ -1628,7 +1626,12 @@ mod tests {
         assert_eq!(quantity(0.25, Unit::Gb, Lang::En), "256 MB");
         assert_eq!(quantity(0.984, Unit::Gb, Lang::En), "1 GB");
         assert_eq!(quantity(3.26, Unit::Gb, Lang::En), "3.3 GB");
-        assert_eq!(left_of(87.4, Unit::Gb, Lang::Ar), "متبقي 87.4 جيجا");
+        assert_eq!(left_of(87.4, Unit::Gb, Lang::Ar), "87.4 جيجا متبقية");
+        assert_eq!(left_of(87.4, Unit::Gb, Lang::En), "87.4 GB left");
+        // Beside the big number on Home and the dashboard, and in a line's bundles.
+        assert_eq!((left_label(Unit::Gb, Lang::Ar), left_label(Unit::Units, Lang::Ar)), ("جيجا متبقية".to_string(), "وحدة متبقية".to_string()));
+        assert_eq!(left_label(Unit::Flex, Lang::En), "Flex left");
+        assert_eq!((left(388.0, Unit::Units, Lang::Ar), left(388.0, Unit::Units, Lang::En)), ("388 وحدة متبقية".to_string(), "388 units left".to_string()));
         assert_eq!(spread_over(chrono::Duration::minutes(32 * 60 + 10), Lang::En), "Spread over a 32-hour wait between refreshes");
         assert_eq!(spread_over(chrono::Duration::hours(50), Lang::En), "Spread over a 2-day wait between refreshes");
         assert_eq!(over_days(16.4, Lang::En), "Over 16 days");

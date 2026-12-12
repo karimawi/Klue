@@ -506,7 +506,7 @@ fn finish<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
                 let mut about = vec![format::pretty_number(&number)];
                 about.extend(other.package_name.clone());
                 if let Some(main) = other.ordered(None).first() {
-                    about.push(i18n::left(&format!("{} {}", format::amount(main.remaining, main.unit), i18n::unit_name(main.unit, ctx.lang)), ctx.lang));
+                    about.push(i18n::left(main.remaining, main.unit, ctx.lang));
                 }
                 let text = column![ctx.bold(i18n::also_has(*line, ctx.lang), 14.0), ctx.muted(about.join(" · "), 12.5)].spacing(3).width(Length::Fill).align_x(ctx.start());
                 let glyph = Product::for_line(w.carrier, *line).map_or(Icon::Mobile, Product::icon);
@@ -532,7 +532,7 @@ fn summary<'a>(ctx: &Ctx<'a>, carrier: Carrier, product: Product, number: &str, 
     let t = assets::tile(carrier);
     let mut about: Vec<String> = usage.package_in(ctx.lang).map(String::from).into_iter().collect();
     if let Some(main) = usage.ordered(None).first() {
-        about.push(i18n::left(&format!("{} {}", format::amount(main.remaining, main.unit), i18n::unit_name(main.unit, ctx.lang)), ctx.lang));
+        about.push(i18n::left(main.remaining, main.unit, ctx.lang));
     }
     let text = column![
         ctx.caps(&format!("{} · {}", i18n::carrier_name(carrier, ctx.lang), i18n::product(product, ctx.lang).0)),

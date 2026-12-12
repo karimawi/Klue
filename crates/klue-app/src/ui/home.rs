@@ -294,7 +294,7 @@ fn card<'a>(ctx: &Ctx<'a>, card: &'a Card, account: &'a Account, index: usize, a
 
     let amount: El<'a> = match shown {
         Some(m) => {
-            let unit = i18n::left(i18n::unit_name(m.unit, ctx.lang), ctx.lang);
+            let unit = i18n::left_label(m.unit, ctx.lang);
             let figures = ctx.row(vec![
                 ctx.num(format::amount(m.remaining, m.unit), 28.0, Weight::ExtraBold, color).into(),
                 container(ctx.text(unit, 13.0, Weight::Semibold, p.mu)).padding(ctx.pad(0.0, 0.0, 5.0, 0.0)).into(),
@@ -495,7 +495,7 @@ fn line_rows<'a>(ctx: &Ctx<'a>, f: &'a LinesPicker, group: &Group, a: &'a Accoun
                 container(ctx.row(vec![container(text).width(Length::Fill).align_x(ctx.start()).into(), switch(card)]).spacing(12)).padding(ctx.pad(6.0, 0.0, 6.0, 42.0)).into()
             };
             for b in others {
-                let left = i18n::left(&format!("{} {}", format::amount(b.remaining, b.unit), i18n::unit_name(b.unit, ctx.lang)), ctx.lang);
+                let left = i18n::left(b.remaining, b.unit, ctx.lang);
                 block = block.push(bundle_row(b.name_in(ctx.lang).to_string(), left, Card::bundle(&a.id, b)));
             }
             for c in gone {
