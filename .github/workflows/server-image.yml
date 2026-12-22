@@ -4,8 +4,9 @@ name: Server image
 # pushes it to ghcr.io/karimawi/klue-server, tagged with the version and `latest`. Runs
 # with each release tag, or from Actions → Server image → Run workflow.
 #
-# With the repository's variable DOCKERHUB_USERNAME and secret DOCKERHUB_TOKEN set, the same
-# image goes to Docker Hub too, as <username>/klue-server (docs/development.md).
+# With DOCKERHUB_USERNAME (a variable or a secret) and the secret DOCKERHUB_TOKEN set in the
+# repository, the same image goes to Docker Hub too, as <username>/klue-server
+# (docs/development.md).
 on:
   push:
     tags: ["v*"]
@@ -17,7 +18,6 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/klue-server
-  HUB: docker.io/${{ vars.DOCKERHUB_USERNAME }}/klue-server
 
 jobs:
   build:
@@ -77,6 +77,9 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    env:
+      # An `if` can't read secrets, but it can read this.
+      HUB_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
     steps:
       - uses: actions/checkout@v4
 
@@ -103,13 +106,14 @@ jobs:
 
       # Last, so a problem at Docker Hub leaves ghcr.io's image published.
       - uses: docker/login-action@v3
-        if: vars.DOCKERHUB_USERNAME != ''
+        if: env.HUB_USER != ''
         with:
-          username: ${{ vars.DOCKERHUB_USERNAME }}
+          username: ${{ env.HUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Copy to Docker Hub
-        if: vars.DOCKERHUB_USERNAME != ''
+        if: env.HUB_USER != ''
         run: |
           version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          docker buildx imagetools create -t "$HUB:$version" -t "$HUB:latest" "$IMAGE:$version"
+          hub="docker.io/$HUB_USER/klue-server"
+          docker buildx imagetools create -t "$hub:$version" -t "$hub:latest" "$IMAGE:$version"
