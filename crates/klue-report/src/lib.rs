@@ -29,7 +29,7 @@ pub struct Look {
     pub clock: Clock,
     pub now: DateTime<Utc>,
     pub server: Option<String>,
-    /// Recharge amounts with VAT.
+    /// Recharge amounts with taxes.
     pub vat_included: bool,
 }
 

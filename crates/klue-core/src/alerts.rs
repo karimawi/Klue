@@ -107,6 +107,7 @@ mod tests {
             balance_egp: None,
             owed_egp: None,
             renewal_egp: None,
+            renewal_taxed_egp: None,
             bundles: vec![Bundle {
                 key: "mobile-data".into(),
                 kind: BundleKind::Data,

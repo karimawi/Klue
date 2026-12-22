@@ -49,7 +49,7 @@ struct Line {
     remind: (u32, LeadUnit),
     bundles: Vec<B>,
     balance: f64,
-    /// What the package costs to renew, without VAT.
+    /// What the package costs to renew, without taxes.
     price: f64,
     /// Borrowed Flex bundle: settle-by (month, day) and the amount owed.
     borrowed: Option<((u32, u32), f64)>,
@@ -112,6 +112,7 @@ fn build(l: Line) -> Account {
         balance_egp: Some(l.balance),
         owed_egp: l.borrowed.map(|(_, owed)| owed),
         renewal_egp: Some(l.price),
+        renewal_taxed_egp: None,
         bundles,
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -384,6 +385,7 @@ pub async fn verify(carrier: Carrier, line: LineType, number: &str, password: &s
         balance_egp: Some(42.5),
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles: vec![Bundle {
             key: format!("demo-{number}"),
             kind,
@@ -456,6 +458,7 @@ fn we_landline(number: String, sub: DateTime<Utc>, renew: DateTime<Utc>) -> Usag
         balance_egp: Some(9.55),
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles: vec![minutes],
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -498,6 +501,7 @@ fn we_mobile(number: String, sub: DateTime<Utc>, renew: DateTime<Utc>) -> Usage 
         balance_egp: Some(3.25),
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles: vec![data],
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -541,6 +545,7 @@ fn orange_units_line(number: String, renew: DateTime<Utc>) -> Usage {
         balance_egp: Some(0.0),
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles: vec![
             bundle("Kart El Kebir Bundles", BundleKind::Other, Unit::Units, 388.0, 388.0, BundleState::Active),
             bundle("GO 92 (4250 MBs)", BundleKind::Data, Unit::Mb, 4250.0, 0.0, BundleState::Inactive),

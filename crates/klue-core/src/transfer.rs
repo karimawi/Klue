@@ -304,6 +304,7 @@ mod tests {
             balance_egp: None,
             owed_egp: None,
             renewal_egp: None,
+            renewal_taxed_egp: None,
             bundles: vec![bundle.clone()],
             subscribed_at: None,
             renews_at: None,

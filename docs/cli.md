@@ -155,7 +155,7 @@ klue-cli groups remove Family
 klue-cli settings                             # all of them
 klue-cli settings refresh 3h                  # every line without its own interval
 klue-cli settings consolidate off             # each bundle on its own
-klue-cli settings vat on                      # recharge amounts with VAT
+klue-cli settings taxes on                    # recharge amounts with taxes
 klue-cli settings alerts --at 20%,10% --apply # the alerts new lines start with, given to every line
 klue-cli settings theme dark                  # theme, language and clock are the app's on this computer
 ```

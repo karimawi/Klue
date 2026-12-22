@@ -35,7 +35,7 @@
 
 ## Features
 
-- **Every line at a glance.** What's left, the package and its speed, the balance and what to recharge before the package renews (without VAT, or with it if you prefer), the renewal date, the payment history and, on Vodafone, the minutes used on calls, for each of your numbers.
+- **Every line at a glance.** What's left, the package and its speed, the balance and what to recharge before the package renews (before taxes, or what you'll really pay), the renewal date, the payment history and, on Vodafone, the minutes used on calls, for each of your numbers.
 - **Related bundles together.** Add-ons, rollovers and gifts show inside the bundle they add to, in a brighter shade on its bar, with alerts on what they add up to; or each on its own, if you prefer. Vodafone's gift units get their own bundle instead of swelling the main one.
 - **Home.** The lines you pick, from any carrier, as cards on one page, in tabs of your own. A line can have a card for each bundle you want to watch.
 - **Usage graphs and statistics.** What was left after every refresh and what you used per day or per hour, with averages and the day you'll run out. Every past cycle and month is kept, to look into day by day or hour by hour.

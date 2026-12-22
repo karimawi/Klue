@@ -72,7 +72,7 @@ pub struct SharedSettings {
     pub refresh: RefreshEvery,
     pub carrier_order: Vec<Carrier>,
     pub alerts: AlertDefaults,
-    /// Recharge amounts with VAT; the server's messages and reports follow it too.
+    /// Recharge amounts with taxes; the server's messages and reports follow it too.
     #[serde(default)]
     pub vat_included: bool,
     /// Related bundles as one, in the server's pictures, reports and alerts too. Servers

@@ -326,7 +326,10 @@ impl WeSession {
             return Err(carrier_error(&units, "units"));
         }
         let mut usage = line_usage(line.line, &units, main.as_ref(), balance_egp, auth.owner_name.clone());
-        usage.renewal_egp = if ret_ok(&offers) { renewal_price(&offers) } else { None };
+        if ret_ok(&offers) {
+            usage.renewal_egp = renewal_price(&offers);
+            usage.renewal_taxed_egp = if line.line == LineType::Voice { ardy_taxed_price(&offers) } else { None };
+        }
 
         let (product, since) = self.subscriber_plan(&headers, &subscriber_id, ctx).await.unwrap_or_default();
         // A mobile line's main offering is its tariff ("12 PT"); a landline's product names it.
@@ -744,20 +747,41 @@ pub(crate) fn main_offering(v: &Value) -> Option<MainOffering> {
     })
 }
 
-/// What renews each cycle, without VAT: the package, unless WE says it doesn't renew (a
+/// What renews each cycle, and its price: the package, unless WE says it doesn't renew (a
 /// postpaid landline), and add-ons that renew with it (a mobile line's bundle), not one-time
 /// top-ups. Prices are in ten-thousandths of a pound, like balances.
-pub(crate) fn renewal_price(v: &Value) -> Option<f64> {
-    let list = v["body"]["offeringList"].as_array()?;
+fn renewing(v: &Value) -> impl Iterator<Item = (&Value, f64)> {
     let one_time = |o: &Value| {
         o["property"].as_array().is_some_and(|ps| ps.iter().any(|p| j::text(&p["id"]).as_deref() == Some("C_O_One_Time_Quota") && j::text(&p["value"]).as_deref() == Some("Y")))
     };
-    let total: f64 = list
-        .iter()
-        .filter(|o| (j::truthy(&o["main"]) || j::truthy(&o["addOn"])) && o["renewable"].as_bool() != Some(false) && !one_time(o))
-        .filter_map(|o| j::num(&o["price"]))
-        .filter(|p| *p > 0.0)
-        .sum();
+    v["body"]["offeringList"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(move |o| (j::truthy(&o["main"]) || j::truthy(&o["addOn"])) && o["renewable"].as_bool() != Some(false) && !one_time(o))
+        .filter_map(|o| Some((o, j::num(&o["price"])?)))
+        .filter(|(_, p)| *p > 0.0)
+}
+
+/// What renewing costs, without taxes.
+pub(crate) fn renewal_price(v: &Value) -> Option<f64> {
+    let total: f64 = renewing(v).map(|(_, p)| p).sum();
+    (total > 0.0).then(|| egp(total))
+}
+
+/// What renewing a landline's calls costs with taxes. Minutes to mobiles have a table tax as
+/// well as the VAT, so WE lists Ardy 40 at 45.60, Ardy 50 at 57.50 and Ardy 80 at 94.40.
+fn ardy_taxed_price(v: &Value) -> Option<f64> {
+    let rate = |o: &Value| {
+        let name = shallow_text(o, &["offerEnName", "offeringName"]).unwrap_or_default().to_lowercase();
+        let plan = name.split("ardy").nth(1).and_then(|rest| rest.split_whitespace().next()).unwrap_or_default().to_string();
+        match plan.as_str() {
+            "50" => 1.15,
+            "80" => 1.18,
+            _ => 1.0 + format::VAT,
+        }
+    };
+    let total: f64 = renewing(v).map(|(o, p)| p * rate(o)).sum();
     (total > 0.0).then(|| egp(total))
 }
 
@@ -929,6 +953,7 @@ pub(crate) fn line_usage(line: LineType, units: &Value, main: Option<&MainOfferi
         balance_egp,
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         subscribed_at: first.and_then(|b| b.starts_at).or_else(|| main.and_then(|m| m.subscribed_at)),
         renews_at: first.and_then(|b| b.expires_at).or_else(|| main.and_then(|m| m.renews_at)),
         bundles,
@@ -962,6 +987,7 @@ pub(crate) fn build_usage(
         balance_egp,
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         subscribed_at: quota.and_then(|q| q.starts_at).or(offering.subscribed_at).or(first.starts_at),
         renews_at: quota.and_then(|q| q.expires_at).or(offering.renews_at).or(first.expires_at),
         bundles,
@@ -986,7 +1012,13 @@ mod tests {
         // The package at 395; the 400 GB top-up was bought once.
         assert_eq!(renewal_price(&fixture("we_offerings.json")), Some(395.0));
         // A landline's quarterly package.
-        assert_eq!(renewal_price(&fixture("we_offerings_ardy.json")), Some(120.0));
+        let mut ardy = fixture("we_offerings_ardy.json");
+        assert_eq!((renewal_price(&ardy), ardy_taxed_price(&ardy)), (Some(120.0), Some(136.8)));
+        // The one with minutes to mobiles pays more tax.
+        let main = ardy["body"]["offeringList"].as_array_mut().unwrap().iter_mut().find(|o| o["main"] == true).unwrap();
+        main["offerEnName"] = json!("WE Ardy 80");
+        main["price"] = json!(800000);
+        assert_eq!((renewal_price(&ardy), ardy_taxed_price(&ardy)), (Some(80.0), Some(94.4)));
         // A mobile line's tariff is free; its bundle renews at 29.
         assert_eq!(renewal_price(&fixture("we_offerings_mobile.json")), Some(29.0));
         // A postpaid landline's package says it doesn't renew: it's billed.

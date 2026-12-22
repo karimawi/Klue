@@ -103,7 +103,7 @@ pub struct Settings {
     pub skipped_update: Option<String>,
     /// The version whose disclaimer was accepted.
     pub accepted_disclaimer: Option<String>,
-    /// Recharge amounts with VAT (what's paid at the counter) instead of the carriers' prices.
+    /// Recharge amounts with taxes (what's paid at the counter) instead of the carriers' prices.
     pub vat_included: bool,
     /// Related bundles shown as one: add-ons, rollovers and gifts with the bundle they add to
     /// ([`Usage::consolidated`]).
@@ -434,6 +434,11 @@ impl Account {
 
     pub fn pretty_number(&self) -> String {
         format::pretty_number(&self.number)
+    }
+
+    /// What the line needs recharging by to renew, when its package's price is known.
+    pub fn recharge(&self) -> Option<crate::model::Recharge> {
+        self.usage.as_ref()?.recharge(self.line)
     }
 
     /// The alert for a bundle, or the default (on for the main quota, off otherwise).
@@ -1009,7 +1014,7 @@ mod tests {
         };
         let mut a = Account::new(Carrier::We, LineType::Landline, "0223456789".into());
         a.usage = Some(Usage {
-            owner_name: None, package_name: None, package_name_ar: None, balance_egp: None, owed_egp: None, renewal_egp: None,
+            owner_name: None, package_name: None, package_name_ar: None, balance_egp: None, owed_egp: None, renewal_egp: None, renewal_taxed_egp: None,
             bundles: vec![bundle("super", BundleKind::Data, Unit::Gb, 140.0, 90.0), bundle("topup", BundleKind::Addon, Unit::Mb, 5120.0, 2048.0)],
             subscribed_at: None, renews_at: None, fetched_at: Utc::now(), info: LineInfo::default(), payments: None, consumption: None,
         });
@@ -1314,6 +1319,7 @@ mod tests {
             balance_egp: None,
             owed_egp: None,
             renewal_egp: None,
+            renewal_taxed_egp: None,
             bundles,
             subscribed_at: None,
             renews_at: None,

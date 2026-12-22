@@ -3,6 +3,7 @@ Klue keeps the quota, balance and renewal date of your Egyptian telecom lines in
 This is a beta. If something looks off, please open an issue.
 
 ## New in 0.8.1
+- The recharge a line needs is now what you'll really pay. A mobile line gets 70 of every 100 EGP recharged, so renewing a 120 EGP bundle takes 171.43 rather than 136.80, and what's left in the balance counts for as much more. Home internet and landlines pay 14% VAT, or what WE lists for Ardy 50 and 80. It also says which renewal it's for
 - WE payments say where each one was paid, as WE records it: the My WE app, the WE website, a point of sale, an authorized dealer and so on. In Arabic, their method and channel are in Arabic too
 - Klue offers an update only once it's a full release on GitHub. A pre-release, there to be tried first, isn't offered
 - In Settings → General → About, Website opens Klue's website and the developer's name opens wkar.im

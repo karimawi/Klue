@@ -509,7 +509,8 @@ fn list_groups(ctx: &Ctx, view: &View) -> Result<()> {
 pub enum SettingsCommand {
     /// How often lines refresh, unless they have their own interval: 15m, 1h, 3h or 6h.
     Refresh { every: String },
-    /// Recharge amounts with VAT (what's paid at the counter), or the carriers' prices without it.
+    /// Recharge amounts with taxes (what's paid at the counter), or the carriers' prices without them.
+    #[command(visible_alias = "taxes")]
     Vat { switch: Switch },
     /// Related bundles as one (add-ons, rollovers and gifts with what they add to), or each on its own.
     Consolidate { switch: Switch },
@@ -599,7 +600,7 @@ pub async fn settings(ctx: &Ctx, change: Option<&SettingsCommand>) -> Result<()>
         }
         SettingsCommand::Vat { switch } => {
             ctx.backend.ops(&view, vec![Op::SetVat { included: switch.on() }]).await?;
-            ctx.done(json!({ "vat_included": switch.on() }), if switch.on() { "Recharge amounts include VAT now: what's paid at the counter." } else { "Recharge amounts are the carriers' prices now, without VAT." });
+            ctx.done(json!({ "vat_included": switch.on() }), if switch.on() { "Recharge amounts include taxes now: what's paid at the counter." } else { "Recharge amounts are the carriers' prices now, without taxes." });
         }
         SettingsCommand::Consolidate { switch } => {
             ctx.backend.ops(&view, vec![Op::SetConsolidate { on: switch.on() }]).await?;
@@ -705,7 +706,7 @@ fn show_settings(ctx: &Ctx, view: &View) -> Result<()> {
     println!("{}", text::paint(if view.server.is_some() { "Every line, on Klue Server" } else { "Every line" }, Style::Bold));
     let mut table = Table::new().indent(2);
     table.row(vec![styled("Refresh", Style::Dim), cell(format!("every {}", every_words(s.refresh)))]);
-    table.row(vec![styled("Recharge amounts", Style::Dim), cell(if s.vat_included { "with VAT" } else { "without VAT, as the carriers price them" })]);
+    table.row(vec![styled("Recharge amounts", Style::Dim), cell(if s.vat_included { "with taxes" } else { "without taxes, as the carriers price them" })]);
     table.row(vec![styled("Related bundles", Style::Dim), cell(if s.consolidate { "shown as one" } else { "each on its own" })]);
     table.row(vec![styled("Carriers", Style::Dim), cell(view.data.carriers().into_iter().map(text::carrier).collect::<Vec<_>>().join(", "))]);
     table.print();
@@ -725,7 +726,7 @@ fn show_settings(ctx: &Ctx, view: &View) -> Result<()> {
         table.print();
     }
     if view.access.is_some() {
-        println!("{}", text::paint("This sub key can't change the server's settings; VAT and related bundles change on this computer only.", Style::Dim));
+        println!("{}", text::paint("This sub key can't change the server's settings; taxes and related bundles change on this computer only.", Style::Dim));
     }
     Ok(())
 }

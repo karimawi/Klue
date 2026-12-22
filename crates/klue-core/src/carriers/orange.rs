@@ -563,6 +563,7 @@ pub(crate) fn mobile_usage(
         balance_egp: line.balance,
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles,
         subscribed_at: main_start,
         renews_at,
@@ -919,6 +920,7 @@ pub(crate) fn home_internet_usage(
         balance_egp: None,
         owed_egp: None,
         renewal_egp,
+        renewal_taxed_egp: None,
         bundles,
         subscribed_at: None,
         renews_at,
@@ -938,7 +940,7 @@ pub(crate) fn home_internet_usage(
     })
 }
 
-/// Home internet packages are named for their price without VAT: "Home Internet 660" is the
+/// Home internet packages are named for their price before taxes: "Home Internet 660" is the
 /// 500 GB package at 660 pounds.
 fn dsl_price(name: &str) -> Option<f64> {
     static PRICE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^home\s+(?:internet|dsl)\s+(\d+(?:\.\d+)?)$").ok());

@@ -176,33 +176,34 @@ pub fn calls(c: &Consumption, lang: Lang) -> Option<String> {
     })
 }
 
-/// Under a balance: "Recharge 274.70 EGP + VAT to renew", or with VAT "Recharge 313.16 EGP to
-/// renew, VAT included"; "Enough for the next renewal" when the balance covers it. `short`
-/// is for the report's narrow columns: "Recharge 274.70 + VAT".
-pub fn recharge(needed: f64, vat_included: bool, short: bool, lang: Lang) -> String {
-    if needed <= 0.0 {
+/// Under a balance: "Recharge 107.93 EGP + taxes to renew", or with taxes "Recharge 154.19 EGP
+/// to renew, taxes included"; "Enough for the next renewal" when the balance covers it.
+/// `short` is for the report's narrow columns: "Recharge 107.93 + taxes".
+pub fn recharge(needed: klue_core::Recharge, with_taxes: bool, short: bool, lang: Lang) -> String {
+    let amount = needed.amount(with_taxes);
+    if amount <= 0.0 {
         return pick(lang, if short { "Enough to renew" } else { "Enough for the next renewal" }, if short { "يكفي للتجديد" } else { "الرصيد يكفي للتجديد القادم" }).into();
     }
-    let m = klue_core::format::money(if vat_included { klue_core::format::with_vat(needed) } else { needed });
-    match (ar(lang), vat_included, short) {
-        (false, false, false) => format!("Recharge {m} EGP + VAT to renew"),
-        (false, true, false) => format!("Recharge {m} EGP to renew, VAT included"),
-        (true, false, false) => format!("اشحن {m} جنيه + الضريبة للتجديد"),
-        (true, true, false) => format!("اشحن {m} جنيه شاملة الضريبة للتجديد"),
-        (false, false, true) => format!("Recharge {m} + VAT"),
-        (false, true, true) => format!("Recharge {m} with VAT"),
-        (true, false, true) => format!("اشحن {m} + الضريبة"),
-        (true, true, true) => format!("اشحن {m} بالضريبة"),
+    let m = klue_core::format::money(amount);
+    match (ar(lang), with_taxes, short) {
+        (false, false, false) => format!("Recharge {m} EGP + taxes to renew"),
+        (false, true, false) => format!("Recharge {m} EGP to renew, taxes included"),
+        (true, false, false) => format!("اشحن {m} جنيه + الضرائب للتجديد"),
+        (true, true, false) => format!("اشحن {m} جنيه شاملة الضرائب للتجديد"),
+        (false, false, true) => format!("Recharge {m} + taxes"),
+        (false, true, true) => format!("Recharge {m} with taxes"),
+        (true, false, true) => format!("اشحن {m} + الضرائب"),
+        (true, true, true) => format!("اشحن {m} بالضرائب"),
     }
 }
 
-/// "70.00 EGP + VAT owed" without VAT, "79.80 EGP owed" with it. `short` leaves out the
+/// "70.00 EGP + taxes owed" without taxes, "79.80 EGP owed" with them. `short` leaves out the
 /// pounds, for the report's narrow columns.
-pub fn owed(amount: f64, vat_included: bool, short: bool, lang: Lang) -> String {
+pub fn owed(amount: f64, with_taxes: bool, short: bool, lang: Lang) -> String {
     let m = klue_core::format::money(amount);
     let egp = if short { String::new() } else { format!(" {}", pick(lang, "EGP", "جنيه")) };
-    let vat = if vat_included { "" } else { pick(lang, " + VAT", " + الضريبة") };
-    if ar(lang) { format!("مستحق {m}{egp}{vat}") } else { format!("{m}{egp}{vat} owed") }
+    let taxes = if with_taxes { "" } else { pick(lang, " + taxes", " + الضرائب") };
+    if ar(lang) { format!("مستحق {m}{egp}{taxes}") } else { format!("{m}{egp}{taxes} owed") }
 }
 
 /// What went wrong the last time a line was checked, in a few words.

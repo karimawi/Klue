@@ -420,9 +420,10 @@ fn money_and_line<'a>(ctx: &Ctx<'a>, account: &'a Account, usage: &'a Usage) -> 
         let owed = column![ctx.text(i18n::owed(owed, vat, ctx.lang), 13.5, Weight::Semibold, p.danger), ctx.muted(s.owed_note, 12.0)];
         balance = balance.push(owed.spacing(1).align_x(ctx.start()));
     }
-    // What renewing takes, whenever the package's price is known.
-    if let Some(needed) = usage.recharge_needed() {
-        balance = balance.push(ctx.muted(i18n::recharge_to_renew(needed, vat, ctx.lang), 12.5));
+    // What renewing takes, and when: right after a renewal, it's the next one's.
+    if let Some(needed) = usage.recharge(account.line) {
+        let on = usage.renews_at.filter(|at| *at > ctx.now);
+        balance = balance.push(ctx.muted(i18n::recharge_to_renew(needed, vat, on, ctx.lang), 12.5));
     }
 
     let info = &usage.info;

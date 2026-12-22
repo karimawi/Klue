@@ -36,7 +36,7 @@ pub enum Op {
     SetRefreshAll { every: RefreshEvery },
     /// The alert settings for all numbers.
     SetAlertDefaults { alerts: AlertDefaults },
-    /// Recharge amounts with VAT, or the carriers' prices without it. New in 0.7.
+    /// Recharge amounts with taxes, or the carriers' prices without them. New in 0.7.
     SetVat { included: bool },
     /// Related bundles as one, or each on its own. New in 0.8.
     SetConsolidate { on: bool },

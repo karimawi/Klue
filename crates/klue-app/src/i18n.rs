@@ -1072,20 +1072,22 @@ pub fn state_name(state: BundleState, lang: Lang) -> Option<&'static str> {
     }
 }
 
-/// "104.50 EGP owed" / "عليك 104.50 جنيه", under the balance.
-/// Under the balance: "Recharge 274.70 EGP + VAT to renew", or with VAT "Recharge 313.16 EGP
-/// to renew, VAT included"; "Enough for the next renewal" when the balance covers it.
-pub fn recharge_to_renew(needed: f64, vat_included: bool, lang: Lang) -> String {
+/// Under the balance: "Recharge 107.93 EGP + taxes to renew on 17 Jan", or with taxes
+/// "Recharge 154.19 EGP to renew on 17 Jan, taxes included"; "Enough for the next renewal"
+/// when the balance covers it.
+pub fn recharge_to_renew(needed: klue_core::Recharge, with_taxes: bool, on: Option<DateTime<Utc>>, lang: Lang) -> String {
     let ar = is_ar(lang);
-    if needed <= 0.0 {
+    let amount = needed.amount(with_taxes);
+    if amount <= 0.0 {
         return (if ar { "الرصيد يكفي للتجديد القادم" } else { "Enough for the next renewal" }).into();
     }
-    let m = format::money(if vat_included { format::with_vat(needed) } else { needed });
-    match (ar, vat_included) {
-        (false, false) => format!("Recharge {m} EGP + VAT to renew"),
-        (false, true) => format!("Recharge {m} EGP to renew, VAT included"),
-        (true, false) => format!("اشحن {m} جنيه + الضريبة للتجديد"),
-        (true, true) => format!("اشحن {m} جنيه شاملة الضريبة للتجديد"),
+    let m = format::money(amount);
+    let on = on.map(|at| format!(" {} {}", if ar { "في" } else { "on" }, day_month(at, lang))).unwrap_or_default();
+    match (ar, with_taxes) {
+        (false, false) => format!("Recharge {m} EGP + taxes to renew{on}"),
+        (false, true) => format!("Recharge {m} EGP to renew{on}, taxes included"),
+        (true, false) => format!("اشحن {m} جنيه + الضرائب للتجديد{on}"),
+        (true, true) => format!("اشحن {m} جنيه شاملة الضرائب للتجديد{on}"),
     }
 }
 
@@ -1140,24 +1142,33 @@ pub fn we_access_adding(lang: Lang) -> &'static str {
     }
 }
 
-/// "70.00 EGP + VAT owed" without VAT, "79.80 EGP owed" with it.
-pub fn owed(amount: f64, vat_included: bool, lang: Lang) -> String {
+/// "70.00 EGP + taxes owed" without taxes, "79.80 EGP owed" with them.
+pub fn owed(amount: f64, with_taxes: bool, lang: Lang) -> String {
     let m = format::money(amount);
-    match (lang, vat_included) {
+    match (lang, with_taxes) {
         (Lang::En, true) => format!("{m} EGP owed"),
-        (Lang::En, false) => format!("{m} EGP + VAT owed"),
+        (Lang::En, false) => format!("{m} EGP + taxes owed"),
         (Lang::Ar, true) => format!("عليك {m} جنيه"),
-        (Lang::Ar, false) => format!("عليك {m} جنيه + الضريبة"),
+        (Lang::Ar, false) => format!("عليك {m} جنيه + الضرائب"),
     }
 }
 
 /// "Settle by 10 Dec" / "سدد قبل 10 ديسمبر", for the tray.
 pub fn settle_by_short(dt: DateTime<Utc>, lang: Lang) -> String {
+    let day = day_month(dt, lang);
+    match lang {
+        Lang::En => format!("Settle by {day}"),
+        Lang::Ar => format!("سدد قبل {day}"),
+    }
+}
+
+/// "10 Dec" / "10 ديسمبر".
+fn day_month(dt: DateTime<Utc>, lang: Lang) -> String {
     let d = dt.with_timezone(&Local);
     let m = d.month0() as usize;
     match lang {
-        Lang::En => format!("Settle by {} {}", d.day(), &MONTHS_EN[m][..3]),
-        Lang::Ar => format!("سدد قبل {} {}", d.day(), MONTHS_AR[m]),
+        Lang::En => format!("{} {}", d.day(), &MONTHS_EN[m][..3]),
+        Lang::Ar => format!("{} {}", d.day(), MONTHS_AR[m]),
     }
 }
 
@@ -1168,20 +1179,20 @@ pub fn state_notice(
     carrier: Carrier,
     what: &str,
     owed: Option<f64>,
-    vat_included: bool,
+    with_taxes: bool,
     settle_by: Option<DateTime<Utc>>,
     lang: Lang,
 ) -> Option<(String, String)> {
     let ar = is_ar(lang);
     let name = carrier_name(carrier, lang);
-    let vat = match (vat_included, ar) {
+    let taxes = match (with_taxes, ar) {
         (true, _) => "",
-        (false, false) => " + VAT",
-        (false, true) => " + الضريبة",
+        (false, false) => " + taxes",
+        (false, true) => " + الضرائب",
     };
     let pay = match (owed.map(format::money), ar) {
-        (Some(a), false) => format!("Settle {a} EGP{vat}"),
-        (Some(a), true) => format!("سدد {a} جنيه{vat}"),
+        (Some(a), false) => format!("Settle {a} EGP{taxes}"),
+        (Some(a), true) => format!("سدد {a} جنيه{taxes}"),
         (None, false) => "Settle it".to_string(),
         (None, true) => "سدد قيمتها".to_string(),
     };
@@ -1657,12 +1668,17 @@ mod tests {
         );
         assert_eq!(notice(BundleState::Frozen, None, None, Lang::Ar).1, "جُددت بالسلف ولم تُسدَّد قيمتها في موعدها. سدد قيمتها لتستخدمها مرة أخرى.");
         assert!(state_notice(BundleState::Active, Carrier::Vodafone, "x", None, true, None, Lang::En).is_none());
-        // Without VAT, the amount says so.
+        // Without taxes, the amount says so.
         let without = state_notice(BundleState::Borrowed, Carrier::Vodafone, "Flex 115", Some(91.67), false, None, Lang::En).unwrap().1;
-        assert_eq!(without, "Vodafone renewed it on credit. Settle 91.67 EGP + VAT, or it will be frozen.");
+        assert_eq!(without, "Vodafone renewed it on credit. Settle 91.67 EGP + taxes, or it will be frozen.");
 
         assert_eq!((owed(1685.5, true, Lang::En), owed(79.8, true, Lang::Ar)), ("1,685.50 EGP owed".into(), "عليك 79.80 جنيه".into()));
-        assert_eq!((owed(70.0, false, Lang::En), owed(70.0, false, Lang::Ar)), ("70.00 EGP + VAT owed".into(), "عليك 70.00 جنيه + الضريبة".into()));
+        assert_eq!((owed(70.0, false, Lang::En), owed(70.0, false, Lang::Ar)), ("70.00 EGP + taxes owed".into(), "عليك 70.00 جنيه + الضرائب".into()));
+        let needed = klue_core::Recharge { balance: 107.93, pay: 154.19 };
+        assert_eq!(recharge_to_renew(needed, false, None, Lang::En), "Recharge 107.93 EGP + taxes to renew");
+        assert_eq!(recharge_to_renew(needed, true, Some(by), Lang::En), "Recharge 154.19 EGP to renew on 8 Dec, taxes included");
+        assert_eq!(recharge_to_renew(needed, true, Some(by), Lang::Ar), "اشحن 154.19 جنيه شاملة الضرائب للتجديد في 8 ديسمبر");
+        assert_eq!(recharge_to_renew(klue_core::Recharge { balance: 0.0, pay: 0.0 }, true, Some(by), Lang::En), "Enough for the next renewal");
         assert_eq!((settle_by_short(by, Lang::En), settle_by_short(by, Lang::Ar)), ("Settle by 8 Dec".into(), "سدد قبل 8 ديسمبر".into()));
         assert_eq!(state_name(BundleState::Frozen, Lang::Ar), Some("موقوفة"));
         assert_eq!(state_name(BundleState::Active, Lang::En), None);
