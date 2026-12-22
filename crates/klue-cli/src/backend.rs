@@ -320,7 +320,7 @@ impl Backend {
         match self {
             Backend::Server(s) => s.with_captchas(s.client.verify(&request)).await,
             _ => match self.ask(Request::Verify { request }).await? {
-                Reply::Usage { usage } => Ok(usage),
+                Reply::Usage { usage } => Ok(*usage),
                 Reply::Failed { error } => Err(Fail::fetch(&error)),
                 other => Err(unexpected(other)),
             },
