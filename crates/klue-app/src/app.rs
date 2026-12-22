@@ -240,7 +240,14 @@ pub struct App {
     pub snap: Snapshot,
     pub now: DateTime<Utc>,
     pub main: Option<window::Id>,
-    pub popup: Option<window::Id>,
+    /// The popup's window. It's made at the start and only hidden when it closes, so it opens at
+    /// once: see [`hides_windows`].
+    popup: Option<window::Id>,
+    /// The window exists by now; until then it can't be placed.
+    popup_ready: bool,
+    popup_shown: bool,
+    /// The monitor it was last on.
+    popup_monitor: Option<Size>,
     popup_anchor: Option<Anchor>,
     /// The popup closes when it loses focus, but only after it had it.
     popup_focused: bool,
@@ -306,6 +313,8 @@ pub const CONSOLE_SCROLL: &str = "console-log";
 
 pub fn run(shared: Arc<Shared>, minimized: bool, quick_view: bool, debug: bool) -> iced::Result {
     let _ = SHARED.set(shared.clone());
+    // The first text drawn looks through every font on the system, which can take a while.
+    std::thread::spawn(|| drop(iced::advanced::graphics::text::font_system().read()));
     let mut daemon = iced::daemon(move || App::new(shared.clone(), minimized, quick_view, debug), App::update, App::view)
         .title(App::title)
         .theme(App::theme)
@@ -333,6 +342,9 @@ impl App {
             now: Utc::now(),
             main: None,
             popup: None,
+            popup_ready: false,
+            popup_shown: false,
+            popup_monitor: None,
             popup_anchor: None,
             popup_focused: false,
             popup_closed_at: None,
@@ -412,7 +424,8 @@ impl App {
 
     fn view(&self, window: window::Id) -> ui::El<'_> {
         if Some(window) == self.popup {
-            ui::popup::view(self)
+            // Hidden, it would be laid out again with every change for nobody.
+            if self.popup_shown { ui::popup::view(self) } else { iced::widget::Space::new().into() }
         } else if Some(window) == self.console {
             ui::console::view(self)
         } else if Some(window) == self.main {
@@ -427,7 +440,7 @@ impl App {
             window::events().map(|(id, e)| Message::Window(id, e)),
             iced::time::every(TICK).map(|_| Message::Tick),
             // Keep countdowns and "synced 2 min ago" current.
-            if self.main.is_some() || self.popup.is_some() {
+            if self.main.is_some() || self.popup_shown {
                 iced::time::every(Duration::from_secs(30)).map(|_| Message::Tick)
             } else {
                 Subscription::none()
@@ -480,7 +493,8 @@ impl App {
                 } else {
                     Task::perform(tokio::time::sleep(Duration::from_secs(5)), |_| Message::CheckUpdates { manual: false })
                 };
-                Task::batch([window, refresh, check])
+                let popup = if self.popup.is_none() && self.tray.is_some() && hides_windows() { self.open_popup() } else { Task::none() };
+                Task::batch([window, popup, refresh, check])
             }
             Message::Revision => {
                 self.snap = self.shared.snapshot();
@@ -587,8 +601,7 @@ impl App {
             }
 
             Message::ShowMain(account) => {
-                let close = self.popup.map(window::close).unwrap_or_else(Task::none);
-                Task::batch([close, self.show_main(account)])
+                Task::batch([self.close_popup(), self.show_main(account)])
             }
             Message::PopupSettings => {
                 let show = self.update(Message::ShowMain(None));
@@ -770,7 +783,7 @@ impl App {
             }
             Message::Escape(window) => {
                 if Some(window) == self.popup {
-                    window::close(window)
+                    self.close_popup()
                 } else if self.captcha.is_some() {
                     self.update(Message::CaptchaCancel)
                 } else {
@@ -1063,7 +1076,7 @@ impl App {
         }
         match event {
             window::Event::CloseRequested if Some(id) == self.main => self.close_main(),
-            window::Event::CloseRequested if Some(id) == self.popup => window::close(id),
+            window::Event::CloseRequested if Some(id) == self.popup => self.close_popup(),
             window::Event::CloseRequested if Some(id) == self.console => window::close(id),
             window::Event::Closed => {
                 if Some(id) == self.main {
@@ -1074,7 +1087,8 @@ impl App {
                 }
                 if Some(id) == self.popup {
                     self.popup = None;
-                    self.popup_closed_at = Some(Instant::now());
+                    self.popup_ready = false;
+                    self.popup_closed();
                 }
                 if Some(id) == self.console {
                     self.console = None;
@@ -1083,15 +1097,16 @@ impl App {
             }
             // The popup closes when focus moves elsewhere. Some platforms report a focus loss before
             // it ever had focus; ignore that.
-            window::Event::Focused if Some(id) == self.popup => {
+            window::Event::Focused if Some(id) == self.popup && self.popup_shown => {
                 self.popup_focused = true;
                 Task::none()
             }
-            window::Event::Unfocused if Some(id) == self.popup && self.popup_focused => window::close(id),
+            window::Event::Unfocused if Some(id) == self.popup && self.popup_focused => self.close_popup(),
             // Opening the main window also hides the popup.
-            window::Event::Focused if Some(id) == self.main => self.popup.map(window::close).unwrap_or_else(Task::none),
+            window::Event::Focused if Some(id) == self.main => self.close_popup(),
             window::Event::Opened { .. } if Some(id) == self.popup => {
-                window::scale_factor(id).then(move |scale| window::monitor_size(id).map(move |monitor| Message::PopupPlaced(id, scale, monitor)))
+                self.popup_ready = true;
+                if self.popup_shown { show_popup(id) } else { Task::none() }
             }
             _ => Task::none(),
         }
@@ -1109,8 +1124,8 @@ impl App {
     }
 
     fn toggle_popup(&mut self, anchor: Option<Anchor>) -> Task<Message> {
-        if let Some(id) = self.popup {
-            return window::close(id);
+        if self.popup_shown {
+            return self.close_popup();
         }
         if self.disclaimer_due() {
             return self.show_main(None);
@@ -1121,14 +1136,44 @@ impl App {
         }
         self.popup_anchor = anchor;
         self.popup_focused = false;
+        self.popup_shown = true;
+        self.now = Utc::now();
+        match self.popup {
+            Some(id) if self.popup_ready => show_popup(id),
+            // Shown once it's there.
+            Some(_) => Task::none(),
+            None => self.open_popup(),
+        }
+    }
+
+    /// Makes the popup's window, hidden.
+    fn open_popup(&mut self) -> Task<Message> {
         let (id, open) = window::open(popup_settings());
         self.popup = Some(id);
+        self.popup_ready = false;
         open.map(|_| Message::Done)
+    }
+
+    fn close_popup(&mut self) -> Task<Message> {
+        let Some(id) = self.popup.filter(|_| self.popup_shown) else { return Task::none() };
+        self.popup_closed();
+        if hides_windows() { window::set_mode(id, window::Mode::Hidden) } else { window::close(id) }
+    }
+
+    fn popup_closed(&mut self) {
+        self.popup_shown = false;
+        self.popup_focused = false;
+        self.popup_closed_at = Some(Instant::now());
     }
 
     /// Places the popup by the tray icon (or the usual tray corner), then shows it.
     fn place_popup(&mut self, id: window::Id, scale: f32, monitor: Option<Size>) -> Task<Message> {
-        let monitor = monitor.unwrap_or(Size::new(1920.0, 1080.0));
+        // Closed again before it got here.
+        if !self.popup_shown {
+            return Task::none();
+        }
+        self.popup_monitor = monitor.or(self.popup_monitor);
+        let monitor = self.popup_monitor.unwrap_or(Size::new(1920.0, 1080.0));
         let (w, h) = (POPUP_SIZE.width, POPUP_SIZE.height);
         let scale = if scale > 0.0 { scale } else { 1.0 };
         let point = match self.popup_anchor {
@@ -1144,6 +1189,17 @@ impl App {
         // Show after moving, then focus (focusing a hidden window does nothing).
         window::move_to(id, point).chain(window::set_mode(id, window::Mode::Windowed)).chain(window::gain_focus(id))
     }
+}
+
+/// Whether a window can be hidden and shown again. Wayland can't, so the popup's window is closed
+/// there, and made again the next time.
+fn hides_windows() -> bool {
+    !cfg!(target_os = "linux") || ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"].iter().all(|v| std::env::var_os(v).is_none_or(|v| v.is_empty()))
+}
+
+/// Finds out where the popup is, to place it ([`App::place_popup`]).
+fn show_popup(id: window::Id) -> Task<Message> {
+    window::scale_factor(id).then(move |scale| window::monitor_size(id).map(move |monitor| Message::PopupPlaced(id, scale, monitor)))
 }
 
 fn window_icon() -> Option<window::Icon> {
