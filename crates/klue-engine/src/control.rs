@@ -90,7 +90,7 @@ pub enum Reply {
     /// `accepted`: whether this version's notice has been accepted, which sign-ins wait for.
     Data { data: AppData, refreshing: BTreeSet<String>, offline: bool, demo: bool, accepted: bool },
     Done,
-    Usage { usage: Usage },
+    Usage { usage: Box<Usage> },
     Others { lines: Vec<(LineType, Usage)> },
     Added { id: String },
     /// The export file, as its text.
@@ -130,7 +130,7 @@ pub async fn answer(engine: &Engine, request: Request) -> Reply {
         Request::Personal { theme, lang, clock } => {
             engine.update(|d| {
                 if let Some(theme) = theme {
-                    d.settings.theme = theme;
+                    d.settings.set_theme(theme);
                 }
                 if let Some(lang) = lang {
                     d.settings.lang = lang;
@@ -152,7 +152,7 @@ pub async fn answer(engine: &Engine, request: Request) -> Reply {
             Reply::Done
         }
         Request::Verify { request: r } => match engine.verify(r.carrier, r.line, &r.number, &r.password).await {
-            Ok(usage) => Reply::Usage { usage },
+            Ok(usage) => Reply::Usage { usage: Box::new(usage) },
             Err(error) => Reply::Failed { error },
         },
         Request::Others { request: r } => Reply::Others { lines: engine.other_lines(r.carrier, r.line, &r.number, &r.own, &r.password).await },

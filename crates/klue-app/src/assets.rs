@@ -135,6 +135,7 @@ pub enum Icon {
     Activity,
     Key,
     WifiOff,
+    Heart,
 }
 
 const fn source(icon: Icon) -> &'static str {
@@ -189,10 +190,11 @@ const fn source(icon: Icon) -> &'static str {
         Icon::Clock => r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>"##,
         Icon::Key => r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>"##,
         Icon::WifiOff => r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></svg>"##,
+        Icon::Heart => r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>"##,
     }
 }
 
-const ALL: [Icon; 50] = [
+const ALL: [Icon; 51] = [
     Icon::Refresh,
     Icon::Pencil,
     Icon::Bell,
@@ -243,6 +245,7 @@ const ALL: [Icon; 50] = [
     Icon::Activity,
     Icon::Key,
     Icon::WifiOff,
+    Icon::Heart,
 ];
 
 static HANDLES: LazyLock<Vec<(Icon, svg::Handle)>> =

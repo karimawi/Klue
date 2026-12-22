@@ -218,9 +218,7 @@ pub async fn newer_than(current: &Version) -> Result<Option<Release>, FetchError
     let client = http::plain_client(Duration::from_secs(30))?;
     let list = get_json(&client, &format!("{API}/releases?per_page=30")).await?;
     let all = parse_releases(&list);
-    let mut candidates: Vec<Release> = all.iter().filter(|r| r.version > *current).cloned().collect();
-    candidates.sort_by(|a, b| b.version.cmp(&a.version));
-    for mut release in candidates {
+    for mut release in offered(&all, current) {
         let on_main = if release.target == BRANCH {
             true
         } else if is_commit(&release.target) {
@@ -237,16 +235,157 @@ pub async fn newer_than(current: &Version) -> Result<Option<Release>, FetchError
     Ok(None)
 }
 
-/// The notes of every version from `newest` down to `current`, newest first.
+/// The releases that may be offered instead of `current`, newest first. Pre-releases aren't:
+/// a release is published as one to be tried first, and offered once it's a full release.
+pub(crate) fn offered(all: &[Release], current: &Version) -> Vec<Release> {
+    let mut list: Vec<Release> = all.iter().filter(|r| !r.prerelease && r.version > *current).cloned().collect();
+    list.sort_by(|a, b| b.version.cmp(&a.version));
+    list
+}
+
+/// The notes of every version from `newest` down to `current`, newest first. Pre-releases in
+/// between are left out; `current` is kept even when it's one.
 pub(crate) fn history(all: &[Release], newest: &Version, current: &Version) -> Vec<VersionNotes> {
     let mut list: Vec<VersionNotes> = all
         .iter()
-        .filter(|r| r.version <= *newest && r.version >= *current)
+        .filter(|r| r.version <= *newest && r.version >= *current && (!r.prerelease || r.version == *current))
         .map(|r| VersionNotes { version: r.version.clone(), published: r.published, notes: own_notes(&r.notes, &r.version) })
         .collect();
     list.sort_by(|a, b| b.version.cmp(&a.version));
     list.dedup_by(|a, b| a.version == b.version);
     list
+}
+
+/// The repository's FUNDING.yml, which GitHub's Sponsor button reads too.
+const FUNDING: &str = "https://raw.githubusercontent.com/karimawi/Klue/main/.github/FUNDING.yml";
+
+/// A way to donate, from the repository's FUNDING.yml.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FundingLink {
+    /// "Ko-fi", "PayPal"...
+    pub name: String,
+    pub url: String,
+}
+
+/// The donation links in the repository's FUNDING.yml as it is on GitHub now.
+pub async fn funding() -> Result<Vec<FundingLink>, FetchError> {
+    let client = http::plain_client(Duration::from_secs(20))?;
+    let resp = client.get(FUNDING).header(USER_AGENT, "Klue-updater").send().await?;
+    let status = resp.status();
+    if status.as_u16() == 404 {
+        return Ok(Vec::new());
+    }
+    if !status.is_success() {
+        return Err(FetchError::Unexpected(format!("GitHub answered HTTP {}", status.as_u16())));
+    }
+    Ok(parse_funding(&resp.text().await?))
+}
+
+/// The links in a FUNDING.yml, in its order, as GitHub makes them of each platform's name:
+/// `key: name`, `key: [a, b]` or a list under the key, and `custom` for any https address.
+pub fn parse_funding(text: &str) -> Vec<FundingLink> {
+    let mut found: Vec<(String, FundingLink)> = Vec::new();
+    let mut list_key: Option<String> = None;
+    for line in text.lines() {
+        let line = without_comment(line);
+        let item = line.trim();
+        if item.is_empty() {
+            continue;
+        }
+        if let Some(value) = item.strip_prefix('-') {
+            if let Some(key) = list_key.as_deref().filter(|_| line.starts_with([' ', '\t', '-'])) {
+                found.extend(funding_link(key, unquote(value)).map(|l| (key.to_string(), l)));
+            }
+            continue;
+        }
+        let Some((key, value)) = item.split_once(':') else { continue };
+        let key = key.trim();
+        if !key.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+            list_key = None;
+            continue;
+        }
+        let value = value.trim();
+        list_key = value.is_empty().then(|| key.to_string());
+        let values: Vec<&str> = match value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
+            Some(inner) => inner.split(',').map(unquote).collect(),
+            None => vec![unquote(value)],
+        };
+        found.extend(values.into_iter().filter_map(|v| funding_link(key, v)).map(|l| (key.to_string(), l)));
+    }
+    // Two links of one platform: each with its account.
+    let mut links: Vec<FundingLink> = Vec::new();
+    for (i, (_, link)) in found.iter().enumerate() {
+        let twin = found.iter().enumerate().any(|(j, (_, other))| i != j && other.name == link.name);
+        let name = if twin { format!("{} ({})", link.name, link.url.trim_end_matches('/').rsplit('/').next().unwrap_or_default()) } else { link.name.clone() };
+        if !links.iter().any(|l| l.url == link.url) {
+            links.push(FundingLink { name, url: link.url.clone() });
+        }
+    }
+    links.truncate(8);
+    links
+}
+
+/// A line of YAML without its comment: a `#` that starts the line or follows a space, outside
+/// quotes.
+fn without_comment(line: &str) -> &str {
+    let mut quote = None;
+    let mut previous = ' ';
+    for (i, c) in line.char_indices() {
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), _) if c == q => quote = None,
+            (None, '#') if previous.is_whitespace() => return &line[..i],
+            _ => {}
+        }
+        previous = c;
+    }
+    line
+}
+
+fn unquote(value: &str) -> &str {
+    let v = value.trim();
+    v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|v| v.strip_suffix('\''))).unwrap_or(v).trim()
+}
+
+/// A platform's link for `value`, as GitHub makes it; `custom` takes an https address.
+fn funding_link(key: &str, value: &str) -> Option<FundingLink> {
+    let name_ok = !value.is_empty() && value.len() <= 100 && !value.contains("..") && value.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c));
+    let (name, url) = match key {
+        "custom" => {
+            let url = if value.contains("://") { value.to_string() } else { format!("https://{value}") };
+            let host = url.strip_prefix("https://")?.split(['/', '?', '#']).next()?.to_ascii_lowercase();
+            if !host.contains('.') || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+                return None;
+            }
+            if url.len() > 300 || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                return None;
+            }
+            let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+            let name = match host.as_str() {
+                "paypal.me" | "paypal.com" => "PayPal".to_string(),
+                "ko-fi.com" => "Ko-fi".to_string(),
+                "buymeacoffee.com" => "Buy Me a Coffee".to_string(),
+                "patreon.com" => "Patreon".to_string(),
+                "github.com" => "GitHub".to_string(),
+                _ => host,
+            };
+            return Some(FundingLink { name, url });
+        }
+        _ if !name_ok => return None,
+        "github" => ("GitHub Sponsors", format!("https://github.com/sponsors/{value}")),
+        "patreon" => ("Patreon", format!("https://www.patreon.com/{value}")),
+        "open_collective" => ("Open Collective", format!("https://opencollective.com/{value}")),
+        "ko_fi" => ("Ko-fi", format!("https://ko-fi.com/{value}")),
+        "liberapay" => ("Liberapay", format!("https://liberapay.com/{value}")),
+        "buy_me_a_coffee" => ("Buy Me a Coffee", format!("https://www.buymeacoffee.com/{value}")),
+        "polar" => ("Polar", format!("https://polar.sh/{value}")),
+        "issuehunt" => ("IssueHunt", format!("https://issuehunt.io/r/{value}")),
+        "thanks_dev" => ("thanks.dev", format!("https://thanks.dev/{value}")),
+        "tidelift" => ("Tidelift", format!("https://tidelift.com/funding/github/{value}")),
+        "community_bridge" | "lfx_crowdfunding" => ("LFX Crowdfunding", format!("https://crowdfunding.lfx.linuxfoundation.org/projects/{value}")),
+        _ => return None,
+    };
+    Some(FundingLink { name: name.to_string(), url })
 }
 
 /// Downloads `asset` into `dir`, reporting (bytes so far, total).
@@ -338,6 +477,49 @@ mod tests {
     }
 
     #[test]
+    fn donation_links_come_from_funding_yml_as_github_reads_it() {
+        let names = |text: &str| parse_funding(text).into_iter().map(|l| (l.name, l.url)).collect::<Vec<_>>();
+        // Klue's own.
+        assert_eq!(
+            names("ko_fi: karimawi\ncustom: [\"https://paypal.me/karimawi\"]\n"),
+            [("Ko-fi".to_string(), "https://ko-fi.com/karimawi".to_string()), ("PayPal".into(), "https://paypal.me/karimawi".into())]
+        );
+        // GitHub's template, comments and all: only what's filled in counts.
+        let template = "# These are supported funding model platforms\n\ngithub: # Replace with up to 4 GitHub Sponsors-enabled usernames e.g., [user1, user2]\npatreon: # Replace with a single Patreon username\nko_fi: someone # Ko-fi\ncustom: # e.g. ['link1', 'link2']\n";
+        assert_eq!(names(template), [("Ko-fi".to_string(), "https://ko-fi.com/someone".to_string())]);
+        // Lists both ways; two accounts on one platform are told apart; addresses without
+        // https get it, and odd names are left out.
+        let lists = "github: [alice, 'bob']\ncustom:\n  - example.org/give#now\n  - \"https://www.buymeacoffee.com/x\"\n  - javascript:alert(1)\npatreon: ../evil\n";
+        assert_eq!(
+            names(lists),
+            [
+                ("GitHub Sponsors (alice)".to_string(), "https://github.com/sponsors/alice".to_string()),
+                ("GitHub Sponsors (bob)".into(), "https://github.com/sponsors/bob".into()),
+                ("example.org".into(), "https://example.org/give#now".into()),
+                ("Buy Me a Coffee".into(), "https://www.buymeacoffee.com/x".into()),
+            ]
+        );
+        assert!(parse_funding("").is_empty() && parse_funding("not: [yaml").is_empty());
+    }
+
+    #[test]
+    fn pre_releases_arent_offered_until_theyre_full_releases() {
+        let all = parse_releases(&json!([
+            {"tag_name": "v0.9.0", "draft": false, "prerelease": true, "body": "## New in 0.9.0\n- Next", "target_commitish": "main", "assets": []},
+            {"tag_name": "v0.8.2", "draft": false, "prerelease": false, "body": "## New in 0.8.2\n- Two", "target_commitish": "main", "assets": []},
+            {"tag_name": "v0.8.1", "draft": false, "prerelease": true, "body": "## New in 0.8.1\n- One", "target_commitish": "main", "assets": []},
+            {"tag_name": "v0.8.0", "draft": false, "prerelease": false, "body": "## New in 0.8.0\n- Zero", "target_commitish": "main", "assets": []}
+        ]));
+        let tags = |list: Vec<Release>| list.into_iter().map(|r| r.tag).collect::<Vec<_>>();
+        assert_eq!(tags(offered(&all, &v("0.8.0"))), ["v0.8.2"]);
+        assert!(offered(&all, &v("0.8.2")).is_empty(), "0.9.0 is still a pre-release");
+        // The notes skip the pre-release in between, but not the version that's installed.
+        let notes = |newest: &str, current: &str| history(&all, &v(newest), &v(current)).into_iter().map(|n| n.version.to_string()).collect::<Vec<_>>();
+        assert_eq!(notes("0.8.2", "0.8.0"), ["0.8.2", "0.8.0"]);
+        assert_eq!(notes("0.8.2", "0.8.1"), ["0.8.2", "0.8.1"]);
+    }
+
+    #[test]
     fn reads_releases_and_their_files() {
         let list = json!([
             {"tag_name": "v0.3.0", "name": "Klue v0.3.0", "body": "- Graphs", "draft": false, "prerelease": false,
@@ -365,6 +547,15 @@ mod tests {
     async fn live_releases_count_only_from_main() {
         let found = newer_than(&v("0.0.1")).await.unwrap();
         println!("newest release from {BRANCH}: {:?}", found.as_ref().map(|r| &r.tag));
+    }
+
+    /// `cargo test -p klue-core --no-default-features update -- --ignored`
+    #[tokio::test]
+    #[ignore = "needs the network"]
+    async fn live_funding_links() {
+        let links = funding().await.unwrap();
+        println!("donate links: {links:?}");
+        assert!(!links.is_empty());
     }
 
     #[test]

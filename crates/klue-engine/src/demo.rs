@@ -6,6 +6,7 @@ use std::time::Duration;
 use chrono::{DateTime, Local, TimeZone, Timelike, Utc};
 use klue_core::{
     Bundle, BundleKind, BundleState, Carrier, Consumption, FetchError, LineType, Unit, Usage,
+    carriers::we,
     model::{LineInfo, Payment, PaymentKind, Speed},
     store::{Account, AppData, BundleAlert, Card, Group, LeadUnit, RenewalReminder, ThresholdMode},
 };
@@ -30,6 +31,10 @@ enum Kept {
     Nothing,
 }
 
+/// (month, day, amount, method, balance after, channel). WE's methods and channels are its
+/// codes, as its API gives them.
+type DemoPayment = (u32, u32, f64, &'static str, Option<f64>, Option<&'static str>);
+
 struct Line {
     carrier: Carrier,
     line: LineType,
@@ -44,15 +49,14 @@ struct Line {
     remind: (u32, LeadUnit),
     bundles: Vec<B>,
     balance: f64,
-    /// What the package costs to renew, without VAT.
+    /// What the package costs to renew, without taxes.
     price: f64,
     /// Borrowed Flex bundle: settle-by (month, day) and the amount owed.
     borrowed: Option<((u32, u32), f64)>,
     plan: &'static str,
     plan_ar: Option<&'static str>,
     since: (i32, u32, u32),
-    /// (month, day, amount, method, balance after)
-    payments: Vec<(u32, u32, f64, &'static str, Option<f64>)>,
+    payments: Vec<DemoPayment>,
     kept: Kept,
 }
 
@@ -108,6 +112,7 @@ fn build(l: Line) -> Account {
         balance_egp: Some(l.balance),
         owed_egp: l.borrowed.map(|(_, owed)| owed),
         renewal_egp: Some(l.price),
+        renewal_taxed_egp: None,
         bundles,
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -126,12 +131,19 @@ fn build(l: Line) -> Account {
         payments: Some(
             l.payments
                 .iter()
-                .map(|(m, d, amount, method, after)| Payment {
-                    at: at(*m, *d) + chrono::Duration::hours(14),
-                    amount_egp: *amount,
-                    method: Some((*method).into()),
-                    reference: None,
-                    balance_after: *after,
+                .map(|(m, d, amount, method, after, channel)| {
+                    let named = we::recharge_method(method).filter(|_| l.carrier == Carrier::We);
+                    let channel = channel.and_then(we::recharge_channel);
+                    Payment {
+                        at: at(*m, *d) + chrono::Duration::hours(14),
+                        amount_egp: *amount,
+                        method: Some(named.map_or(*method, |n| n.0).into()),
+                        method_ar: named.map(|n| n.1.into()),
+                        channel: channel.map(|c| c.0.into()),
+                        channel_ar: channel.map(|c| c.1.into()),
+                        reference: None,
+                        balance_after: *after,
+                    }
                 })
                 .collect(),
         ),
@@ -288,7 +300,7 @@ pub fn data() -> AppData {
             pkg: "Super 140", pkg_ar: Some("سرعة سوبر 140"), sub: (11, 5), renew: (12, 5), remind: (2, LeadUnit::Days),
             bundles: vec![B(K::Data, "Home internet", 140.0, 62.4, U::Gb, Some(10.0)), B(K::Addon, "Extra 25 GB", 25.0, 18.5, U::Gb, None)],
             balance: 214.35, price: 360.0, borrowed: None, plan: "WE IOE VDSL Primary Prepaid", plan_ar: None, since: (2016, 3, 8),
-            payments: vec![(11, 4, 410.0, "Cash", Some(624.35)), (10, 5, 410.0, "Voucher", Some(418.2)), (9, 5, 400.0, "Cash", Some(407.95))],
+            payments: vec![(11, 4, 410.0, "1", Some(624.35), Some("704")), (10, 5, 410.0, "0", Some(418.2), Some("601")), (9, 5, 400.0, "1", Some(407.95), Some("702"))],
             kept: Kept::Cycle,
         },
         Line {
@@ -296,7 +308,7 @@ pub fn data() -> AppData {
             pkg: "Super 25", pkg_ar: Some("سرعة سوبر 25"), sub: (11, 12), renew: (12, 12), remind: (12, LeadUnit::Hours),
             bundles: vec![B(K::Data, "Home internet", 25.0, 3.1, U::Gb, Some(5.0)), B(K::Minutes, "All-network minutes", 1000.0, 610.0, U::Minutes, Some(100.0))],
             balance: 12.4, price: 145.0, borrowed: None, plan: "WE IOE ADSL Primary Prepaid", plan_ar: None, since: (2019, 3, 2),
-            payments: vec![(11, 11, 165.0, "EVC", Some(177.4))],
+            payments: vec![(11, 11, 165.0, "2", Some(177.4), Some("4"))],
             kept: Kept::Hours(7),
         },
         Line {
@@ -312,7 +324,7 @@ pub fn data() -> AppData {
                 B(K::Other, "Megabytes to minutes", 600.0, 584.0, U::Mb, None),
             ],
             balance: 23.75, price: 98.0, borrowed: None, plan: "Worry Free 14 PT", plan_ar: Some("ريح بالك ١٤ قرش"), since: (2021, 6, 1),
-            payments: vec![(11, 9, 120.0, "Card •••• 4242", None), (10, 24, 135.0, "Card •••• 4242", None), (10, 3, 120.0, "Card •••• 1881", None), (9, 12, 100.0, "Topup via fawry", None)],
+            payments: vec![(11, 9, 120.0, "Card •••• 4242", None, None), (10, 24, 135.0, "Card •••• 4242", None, None), (10, 3, 120.0, "Card •••• 1881", None, None), (9, 12, 100.0, "Topup via fawry", None, None)],
             kept: Kept::Cycle,
         },
         Line {
@@ -320,7 +332,7 @@ pub fn data() -> AppData {
             pkg: "Flex 70", pkg_ar: Some("فليكس 70"), sub: (11, 1), renew: (12, 1), remind: (1, LeadUnit::Days),
             bundles: vec![B(K::Flex, "Flex 70", 2000.0, 1200.0, U::Flex, Some(200.0)), B(K::Data, "Mobile data", 12288.0, 6963.0, U::Mb, Some(1024.0))],
             balance: 0.0, price: 70.0, borrowed: Some(((11, 26), 79.8)), plan: "Flex 70", plan_ar: Some("فليكس 70"), since: (2016, 2, 14),
-            payments: vec![(10, 2, 80.0, "Topup via fawry", None)],
+            payments: vec![(10, 2, 80.0, "Topup via fawry", None, None)],
             kept: Kept::Nothing,
         },
     ];
@@ -373,6 +385,7 @@ pub async fn verify(carrier: Carrier, line: LineType, number: &str, password: &s
         balance_egp: Some(42.5),
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles: vec![Bundle {
             key: format!("demo-{number}"),
             kind,
@@ -445,6 +458,7 @@ fn we_landline(number: String, sub: DateTime<Utc>, renew: DateTime<Utc>) -> Usag
         balance_egp: Some(9.55),
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles: vec![minutes],
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -487,6 +501,7 @@ fn we_mobile(number: String, sub: DateTime<Utc>, renew: DateTime<Utc>) -> Usage 
         balance_egp: Some(3.25),
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles: vec![data],
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -530,6 +545,7 @@ fn orange_units_line(number: String, renew: DateTime<Utc>) -> Usage {
         balance_egp: Some(0.0),
         owed_egp: None,
         renewal_egp: None,
+        renewal_taxed_egp: None,
         bundles: vec![
             bundle("Kart El Kebir Bundles", BundleKind::Other, Unit::Units, 388.0, 388.0, BundleState::Active),
             bundle("GO 92 (4250 MBs)", BundleKind::Data, Unit::Mb, 4250.0, 0.0, BundleState::Inactive),

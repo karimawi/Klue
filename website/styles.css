@@ -270,6 +270,7 @@ h2 { margin: 12px 0 16px; font-size: clamp(38px, 5.2vw, 64px); font-weight: 800;
 .swatches { display: grid; gap: 10px; margin-top: 22px; }
 .swatches label { display: grid; grid-template-columns: 58px 1fr; align-items: center; font-size: 13px; font-weight: 700; }
 .swatches span { display: flex; overflow: hidden; height: 30px; border: 2px solid var(--ink); border-radius: 9px; }
+.swatches span + span { grid-column: 2; margin-top: 6px; }
 .swatches i { flex: 1; }
 
 .card-tray { padding-bottom: 0; }
@@ -454,6 +455,12 @@ details p { margin: 12px 0 0; max-width: 40em; color: var(--muted); }
 .dl.mine { background: var(--ink); color: var(--on-dark); }
 .dl.mine span { color: var(--on-dark-muted); }
 .dl.mine b::after { content: "For this computer"; display: block; margin-top: 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--yellow); }
+.linux { margin-top: 22px; padding: 20px 22px 22px; border: 2px solid var(--ink); border-radius: 17px; background: var(--card); box-shadow: 5px 5px 0 var(--ink); }
+.linux p { margin: 0 0 14px; font-size: 16px; }
+.linux.mine { background: var(--ink); color: var(--on-dark); }
+.command { display: flex; align-items: stretch; gap: 10px; }
+.command code { flex: 1; min-width: 0; padding: 12px 14px; overflow-x: auto; border-radius: 10px; background: var(--ink-2); color: var(--on-dark); font-size: 15px; white-space: nowrap; }
+.command button { flex: none; padding: 0 18px; border: 2px solid var(--ink); border-radius: 10px; background: var(--yellow); color: var(--ink); font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
 .cta-note { margin: 30px 0 0; font-size: 15px; font-weight: 600; color: rgba(29, 27, 27, 0.72); }
 .cta-note a { color: var(--ink); font-weight: 800; }
 

@@ -215,7 +215,7 @@ fn table_row(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
         None => svg.text(COL_RENEWS, y + 25.0, "—", font(10.0, 400, MUTED), Align::Start),
     }
     let balance = usage.and_then(|u| u.balance_egp).map_or_else(|| "—".to_string(), |b| format!("{} {}", format::money(b), words::unit_name(klue_core::Unit::Egp, lang)));
-    match usage.and_then(|u| u.recharge_needed()) {
+    match account.recharge() {
         Some(needed) => {
             svg.text(W - MARGIN, y + 21.0, &balance, font(10.0, 600, INK), Align::End);
             svg.text(W - MARGIN, y + 34.0, &words::recharge(needed, look.vat_included, true, lang), font(7.5, 600, MUTED), Align::End);
@@ -285,7 +285,7 @@ fn figures_strip(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
         }
         None => svg.text(cols[3] + pad, y + 48.0, "—", font(15.0, 800, MUTED), Align::Start),
     }
-    if let Some(needed) = usage.and_then(|u| u.recharge_needed()) {
+    if let Some(needed) = account.recharge() {
         let owing = usage.and_then(|u| u.owed_egp).is_some_and(|o| o > 0.0);
         let f = font(7.5, 600, MUTED);
         let text = svg.fit(&words::recharge(needed, look.vat_included, true, lang), f, MARGIN + INNER - cols[3] - pad * 2.0);

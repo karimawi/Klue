@@ -509,11 +509,12 @@ fn list_groups(ctx: &Ctx, view: &View) -> Result<()> {
 pub enum SettingsCommand {
     /// How often lines refresh, unless they have their own interval: 15m, 1h, 3h or 6h.
     Refresh { every: String },
-    /// Recharge amounts with VAT (what's paid at the counter), or the carriers' prices without it.
+    /// Recharge amounts with taxes (what's paid at the counter), or the carriers' prices without them.
+    #[command(visible_alias = "taxes")]
     Vat { switch: Switch },
     /// Related bundles as one (add-ons, rollovers and gifts with what they add to), or each on its own.
     Consolidate { switch: Switch },
-    /// Light, dark, or in the carrier's colours: the Klue app's on this computer.
+    /// Light, dark, or in the carrier's colours, light or dark: the Klue app's on this computer.
     Theme { theme: ThemeArg },
     /// English or Arabic: the Klue app's on this computer.
     Language { lang: LangArg },
@@ -529,6 +530,8 @@ pub enum ThemeArg {
     Dark,
     /// The selected carrier's colours.
     Match,
+    /// The selected carrier's colours, on dark backgrounds.
+    MatchDark,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -599,7 +602,7 @@ pub async fn settings(ctx: &Ctx, change: Option<&SettingsCommand>) -> Result<()>
         }
         SettingsCommand::Vat { switch } => {
             ctx.backend.ops(&view, vec![Op::SetVat { included: switch.on() }]).await?;
-            ctx.done(json!({ "vat_included": switch.on() }), if switch.on() { "Recharge amounts include VAT now: what's paid at the counter." } else { "Recharge amounts are the carriers' prices now, without VAT." });
+            ctx.done(json!({ "vat_included": switch.on() }), if switch.on() { "Recharge amounts include taxes now: what's paid at the counter." } else { "Recharge amounts are the carriers' prices now, without taxes." });
         }
         SettingsCommand::Consolidate { switch } => {
             ctx.backend.ops(&view, vec![Op::SetConsolidate { on: switch.on() }]).await?;
@@ -610,6 +613,7 @@ pub async fn settings(ctx: &Ctx, change: Option<&SettingsCommand>) -> Result<()>
                 ThemeArg::Light => Theme::Light,
                 ThemeArg::Dark => Theme::Dark,
                 ThemeArg::Match => Theme::Match,
+                ThemeArg::MatchDark => Theme::MatchDark,
             };
             ctx.backend.personal(Some(theme), None, None).await?;
             ctx.done(json!({ "theme": theme }), "Done.");
@@ -698,14 +702,14 @@ fn show_settings(ctx: &Ctx, view: &View) -> Result<()> {
             "consolidate": s.consolidate,
             "carrier_order": view.data.carriers(),
             "alerts": s.alerts,
-            "personal": personal.then(|| json!({ "theme": s.theme, "lang": s.lang, "clock": s.clock })),
+            "personal": personal.then(|| json!({ "theme": s.theme(), "lang": s.lang, "clock": s.clock })),
         }));
         return Ok(());
     }
     println!("{}", text::paint(if view.server.is_some() { "Every line, on Klue Server" } else { "Every line" }, Style::Bold));
     let mut table = Table::new().indent(2);
     table.row(vec![styled("Refresh", Style::Dim), cell(format!("every {}", every_words(s.refresh)))]);
-    table.row(vec![styled("Recharge amounts", Style::Dim), cell(if s.vat_included { "with VAT" } else { "without VAT, as the carriers price them" })]);
+    table.row(vec![styled("Recharge amounts", Style::Dim), cell(if s.vat_included { "with taxes" } else { "without taxes, as the carriers price them" })]);
     table.row(vec![styled("Related bundles", Style::Dim), cell(if s.consolidate { "shown as one" } else { "each on its own" })]);
     table.row(vec![styled("Carriers", Style::Dim), cell(view.data.carriers().into_iter().map(text::carrier).collect::<Vec<_>>().join(", "))]);
     table.print();
@@ -715,17 +719,18 @@ fn show_settings(ctx: &Ctx, view: &View) -> Result<()> {
     if personal {
         println!("{}", text::paint("The Klue app on this computer", Style::Bold));
         let mut table = Table::new().indent(2);
-        table.row(vec![styled("Theme", Style::Dim), cell(match s.theme {
+        table.row(vec![styled("Theme", Style::Dim), cell(match s.theme() {
             Theme::Light => "light",
             Theme::Dark => "dark",
             Theme::Match => "the carrier's colours",
+            Theme::MatchDark => "the carrier's colours, dark",
         })]);
         table.row(vec![styled("Language", Style::Dim), cell(if s.lang == Lang::Ar { "Arabic" } else { "English" })]);
         table.row(vec![styled("Clock", Style::Dim), cell(if s.clock == Clock::H12 { "12-hour" } else { "24-hour" })]);
         table.print();
     }
     if view.access.is_some() {
-        println!("{}", text::paint("This sub key can't change the server's settings; VAT and related bundles change on this computer only.", Style::Dim));
+        println!("{}", text::paint("This sub key can't change the server's settings; taxes and related bundles change on this computer only.", Style::Dim));
     }
     Ok(())
 }

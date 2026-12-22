@@ -4,6 +4,7 @@
 pub mod control;
 pub mod demo;
 mod engine;
+pub mod launch;
 pub mod ops;
 pub mod passwords;
 pub mod remote;

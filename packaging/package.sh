@@ -24,7 +24,7 @@ macos-*)
     app="$stage/Klue.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     cp "$release/klue" "$app/Contents/MacOS/klue"
-    # The CLI rides along; docs/cli.md says how to put it on the PATH.
+    # The CLI rides along; the app puts it on the PATH (install.rs).
     cp "$release/klue-cli" "$app/Contents/MacOS/klue-cli"
     sed "s/@VERSION@/$version/g" packaging/macos/Info.plist >"$app/Contents/Info.plist"
     iconset="$stage/Klue.iconset"

@@ -139,7 +139,7 @@ pub(crate) fn facts(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, lo
     let lang = look.lang;
     let usage = account.usage.as_ref();
     let owed = usage.and_then(|u| u.owed(look.vat_included));
-    let needed = usage.and_then(|u| u.recharge_needed());
+    let needed = account.recharge();
     let calls = usage.and_then(|u| u.consumption.as_ref()).and_then(|c| words::calls(c, lang));
     // Room for what's owed and what renewing takes under the balance, and the calls under the
     // renewal.

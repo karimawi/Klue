@@ -56,7 +56,7 @@ impl<'a> Ctx<'a> {
         let settings = &app.snap.data.settings;
         Self {
             app,
-            p: theme::palette(settings.theme, carrier, popup),
+            p: theme::palette(settings.theme(), carrier, popup),
             lang: settings.lang,
             clock: settings.clock,
             s: i18n::strings(settings.lang),

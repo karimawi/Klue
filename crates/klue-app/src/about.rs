@@ -6,8 +6,14 @@ pub const VERSION: &str = match option_env!("KLUE_VERSION") {
     None => env!("CARGO_PKG_VERSION"),
 };
 pub const AUTHOR: &str = "Karim W. Almorsi";
+/// The author's own website, which their name opens.
+pub const AUTHOR_SITE: &str = "https://wkar.im";
 pub const REPO: &str = "https://github.com/karimawi/Klue";
-pub const WEBSITE: &str = "https://wkar.im";
+/// Klue's website.
+pub const WEBSITE: &str = "https://klue.wkar.im";
+/// The repository's FUNDING.yml as it was at build time: the Donate button's links until the
+/// one on GitHub is read (see [`klue_core::update::funding`]).
+pub const FUNDING: &str = include_str!("../../../.github/FUNDING.yml");
 
 /// Opens an https link in the default browser.
 pub fn open_url(url: &'static str) {

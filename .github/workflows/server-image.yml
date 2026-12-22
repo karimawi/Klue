@@ -3,6 +3,10 @@ name: Server image
 # Builds Klue Server's Docker image for x86-64 and ARM (Oracle's free VPSs are ARM) and
 # pushes it to ghcr.io/karimawi/klue-server, tagged with the version and `latest`. Runs
 # with each release tag, or from Actions → Server image → Run workflow.
+#
+# With DOCKERHUB_USERNAME (a variable or a secret) and the secret DOCKERHUB_TOKEN set in the
+# repository, the same image goes to Docker Hub too, as <username>/klue-server
+# (docs/development.md).
 on:
   push:
     tags: ["v*"]
@@ -52,6 +56,8 @@ jobs:
           file: crates/klue-server/Dockerfile
           platforms: ${{ matrix.platform }}
           build-args: VERSION=${{ steps.version.outputs.version }}
+          # Tells update.sh this one comes from a registry; one built by hand doesn't have it.
+          labels: io.github.karimawi.klue.published=true
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.platform }}
           cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
@@ -71,6 +77,9 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    env:
+      # An `if` can't read secrets, but it can read this.
+      HUB_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
     steps:
       - uses: actions/checkout@v4
 
@@ -94,3 +103,17 @@ jobs:
           cd digests
           docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
             $(printf "$IMAGE@sha256:%s " *)
+
+      # Last, so a problem at Docker Hub leaves ghcr.io's image published.
+      - uses: docker/login-action@v3
+        if: env.HUB_USER != ''
+        with:
+          username: ${{ env.HUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Copy to Docker Hub
+        if: env.HUB_USER != ''
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          hub="docker.io/$HUB_USER/klue-server"
+          docker buildx imagetools create -t "$hub:$version" -t "$hub:latest" "$IMAGE:$version"

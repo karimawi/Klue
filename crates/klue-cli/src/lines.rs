@@ -115,14 +115,14 @@ pub async fn show(ctx: &Ctx, name: &str) -> Result<()> {
         }
         if let Some(balance) = u.balance_egp {
             let mut v = text::money(balance);
-            if let Some(needed) = u.recharge_needed() {
+            if let Some(needed) = a.recharge() {
                 v.push_str(" · ");
                 v.push_str(&recharge(needed, vat));
             }
             fact("Balance", v);
         }
         if let Some(owed) = u.owed(vat) {
-            fact("Owed", format!("{}{} (the next recharge pays it first)", text::money(owed), if vat { "" } else { " + VAT" }));
+            fact("Owed", format!("{}{} (the next recharge pays it first)", text::money(owed), if vat { "" } else { " + taxes" }));
         }
         if let Some(renews) = u.renews_at {
             fact("Renews", format!("{} ({})", text::when(renews, clock), text::until(renews, now)));
@@ -222,12 +222,13 @@ fn speeds(s: &Speed) -> String {
     out
 }
 
-/// "Recharge 274.70 EGP + VAT to renew", as the app says it.
-fn recharge(needed: f64, vat: bool) -> String {
-    if needed <= 0.0 {
+/// "Recharge 107.93 EGP + taxes to renew", as the app says it.
+fn recharge(needed: klue_core::Recharge, with_taxes: bool) -> String {
+    let amount = needed.amount(with_taxes);
+    if amount <= 0.0 {
         return "enough for the next renewal".into();
     }
-    if vat { format!("recharge {} to renew, VAT included", text::money(format::with_vat(needed))) } else { format!("recharge {} + VAT to renew", text::money(needed)) }
+    if with_taxes { format!("recharge {} to renew, taxes included", text::money(amount)) } else { format!("recharge {} + taxes to renew", text::money(amount)) }
 }
 
 pub fn every_words(e: klue_core::store::RefreshEvery) -> &'static str {
@@ -453,7 +454,8 @@ fn detail(view: &View, raw: &Account) -> Value {
         o.insert("refresh_every".into(), json!(a.refresh_every(&view.data.settings)));
         if let Some(u) = &a.usage {
             o.insert("bundles".into(), json!(u.ordered(a.main_bundle.as_deref()).into_iter().map(bundle_json).collect::<Vec<_>>()));
-            o.insert("recharge_needed_egp".into(), json!(u.recharge_needed()));
+            o.insert("recharge_needed_egp".into(), json!(a.recharge().map(|r| r.balance)));
+            o.insert("recharge_with_taxes_egp".into(), json!(a.recharge().map(|r| r.pay)));
         }
     }
     v

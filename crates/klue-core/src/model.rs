@@ -69,6 +69,33 @@ pub enum LineType {
     Voice,
 }
 
+impl LineType {
+    /// What a pound of balance costs to recharge, taxes included. Every carrier's the same:
+    /// 100 EGP on a mobile line reaches the balance as 70, and on a landline, which pays only
+    /// the 14% VAT, as 87.70 (Telecom Egypt's FAQ; Vodafone lists its 120 bundle at 171.43).
+    pub fn paid_per_pound(self) -> f64 {
+        match self {
+            LineType::Mobile => 1.0 / 0.7,
+            LineType::Landline | LineType::Voice => 1.0 + crate::format::VAT,
+        }
+    }
+}
+
+/// What a line needs recharging by for its package to renew.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Recharge {
+    /// What has to reach the balance, without taxes. 0 when there's enough.
+    pub balance: f64,
+    /// What to pay for that much to reach it, taxes included.
+    pub pay: f64,
+}
+
+impl Recharge {
+    pub fn amount(&self, with_taxes: bool) -> f64 {
+        if with_taxes { self.pay } else { self.balance }
+    }
+}
+
 /// The unit the carrier uses for a bucket. Amounts stay in it, so "992 MB" doesn't turn
 /// into "1.0 GB".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -286,11 +313,29 @@ pub struct Payment {
     /// e.g. "Card •••• 0485" or "Cash".
     #[serde(default)]
     pub method: Option<String>,
+    /// `method` in Arabic, when the carrier names it in both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method_ar: Option<String>,
+    /// Where it was paid, e.g. "My WE app" or "Point of sale" (WE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_ar: Option<String>,
     #[serde(default)]
     pub reference: Option<String>,
     /// Balance after the payment, if the carrier says.
     #[serde(default)]
     pub balance_after: Option<f64>,
+}
+
+impl Payment {
+    pub fn method_in(&self, lang: Lang) -> Option<&str> {
+        self.method_ar.as_deref().filter(|_| lang == Lang::Ar).or(self.method.as_deref())
+    }
+
+    pub fn channel_in(&self, lang: Lang) -> Option<&str> {
+        self.channel_ar.as_deref().filter(|_| lang == Lang::Ar).or(self.channel.as_deref())
+    }
 }
 
 /// One line's account, as read from the carrier.
@@ -303,13 +348,16 @@ pub struct Usage {
     pub package_name_ar: Option<String>,
     #[serde(default)]
     pub balance_egp: Option<f64>,
-    /// Money owed, e.g. for a borrowed bundle, with VAT as the carrier states it. The next
+    /// Money owed, e.g. for a borrowed bundle, with its VAT, as the carrier states it. The next
     /// recharge pays it first.
     #[serde(default)]
     pub owed_egp: Option<f64>,
-    /// What the package costs each time it renews, without VAT, when the carrier says.
+    /// What the package costs each time it renews, without taxes, when the carrier says.
     #[serde(default)]
     pub renewal_egp: Option<f64>,
+    /// The same with taxes, paid by a recharge from an empty balance, when the carrier says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renewal_taxed_egp: Option<f64>,
     /// In display order: the first is the main quota.
     pub bundles: Vec<Bundle>,
     pub subscribed_at: Option<DateTime<Utc>>,
@@ -426,22 +474,29 @@ impl Usage {
             .collect()
     }
 
-    /// What's owed, if anything: with VAT as the carrier states it, or without it, the way
-    /// prices are.
-    pub fn owed(&self, vat_included: bool) -> Option<f64> {
-        self.owed_egp.filter(|o| *o > 0.0).map(|o| if vat_included { o } else { crate::format::without_vat(o) })
+    /// What's owed, if anything: as the carrier states it, with its VAT, or without it, the
+    /// way prices are.
+    pub fn owed(&self, with_taxes: bool) -> Option<f64> {
+        self.owed_egp.filter(|o| *o > 0.0).map(|o| if with_taxes { o } else { crate::format::without_vat(o) })
     }
 
-    /// What the balance needs topping up by for the package to renew, without VAT: anything
-    /// owed, then the price beyond the balance. `None` when the price isn't known, and for
-    /// postpaid lines, which are billed instead.
-    pub fn recharge_needed(&self) -> Option<f64> {
+    /// What this `line` needs recharging by for the package to renew: anything owed, then the
+    /// price beyond the balance. The balance already had its taxes taken, so each pound in it
+    /// saves [`LineType::paid_per_pound`] at the counter. `None` when the price isn't known,
+    /// and for postpaid lines, which are billed instead.
+    pub fn recharge(&self, line: LineType) -> Option<Recharge> {
         if self.info.payment == Some(PaymentKind::Postpaid) {
             return None;
         }
+        let piastres = |egp: f64| (egp.max(0.0) * 100.0).round() / 100.0;
         let price = self.renewal_egp.filter(|p| *p > 0.0)?;
-        let needed = price + self.owed(false).unwrap_or(0.0) - self.balance_egp.unwrap_or(0.0);
-        Some((needed.max(0.0) * 100.0).round() / 100.0)
+        let balance = self.balance_egp.unwrap_or(0.0);
+        let rate = line.paid_per_pound();
+        let taxed = self.renewal_taxed_egp.filter(|t| *t >= price).unwrap_or(price * rate);
+        Some(Recharge {
+            balance: piastres(price + self.owed(false).unwrap_or(0.0) - balance),
+            pay: piastres(taxed + (self.owed(true).unwrap_or(0.0) - balance) * rate),
+        })
     }
 
     /// Start of the billing cycle, or a month before renewal if the carrier doesn't say.
@@ -505,6 +560,7 @@ mod tests {
             balance_egp: None,
             owed_egp: None,
             renewal_egp: None,
+            renewal_taxed_egp: None,
             bundles,
             subscribed_at: None,
             renews_at: None,
@@ -574,6 +630,7 @@ mod tests {
             balance_egp: None,
             owed_egp: None,
             renewal_egp: None,
+            renewal_taxed_egp: None,
             bundles: vec![bundle("data", Unit::Mb, 4748.0, 992.0), bundle("minutes", Unit::Minutes, 500.0, 120.0)],
             subscribed_at: None,
             renews_at: None,
@@ -590,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn the_recharge_needed_pays_what_is_owed_then_tops_up_to_the_price() {
+    fn the_recharge_pays_what_is_owed_then_tops_up_to_the_price() {
         let usage = |price: Option<f64>, balance: Option<f64>, owed: Option<f64>, payment: Option<PaymentKind>| Usage {
             owner_name: None,
             package_name: None,
@@ -598,6 +655,7 @@ mod tests {
             balance_egp: balance,
             owed_egp: owed,
             renewal_egp: price,
+            renewal_taxed_egp: None,
             bundles: Vec::new(),
             subscribed_at: None,
             renews_at: None,
@@ -606,16 +664,27 @@ mod tests {
             payments: None,
             consumption: None,
         };
-        assert_eq!(usage(Some(395.0), Some(120.3), None, Some(PaymentKind::Prepaid)).recharge_needed(), Some(274.7));
-        // A borrowed bundle's debt goes first, its VAT taken off like the price's.
+        let on = |u: Usage, line: LineType| u.recharge(line).map(|r| (r.balance, r.pay));
+        // Home internet: 14% VAT on top.
+        assert_eq!(on(usage(Some(395.0), Some(120.3), None, Some(PaymentKind::Prepaid)), LineType::Landline), Some((274.7, 313.16)));
+        // Mobile: 70 of every 100 reach the balance, so a 120 bundle takes 171.43, and the
+        // 12.07 already there saves 17.24 of it.
+        assert_eq!(on(usage(Some(120.0), Some(0.0), None, None), LineType::Mobile), Some((120.0, 171.43)));
+        assert_eq!(on(usage(Some(120.0), Some(12.07), None, None), LineType::Mobile), Some((107.93, 154.19)));
+        // A borrowed bundle's debt goes first: without its VAT like the price, or what the
+        // recharge really has to cover.
         let borrowed = usage(Some(70.0), Some(0.0), Some(79.8), None);
-        assert_eq!(borrowed.recharge_needed(), Some(140.0));
         assert_eq!((borrowed.owed(false), borrowed.owed(true)), (Some(70.0), Some(79.8)));
-        assert_eq!(usage(Some(98.0), Some(120.0), None, None).recharge_needed(), Some(0.0));
+        assert_eq!(on(borrowed, LineType::Mobile), Some((140.0, 214.0)));
+        assert_eq!(on(usage(Some(98.0), Some(120.0), None, None), LineType::Mobile), Some((0.0, 0.0)));
         // No balance to speak of: the whole price.
-        assert_eq!(usage(Some(660.0), None, None, None).recharge_needed(), Some(660.0));
-        assert_eq!(usage(None, Some(10.0), None, None).recharge_needed(), None);
-        assert_eq!(usage(Some(40.0), Some(0.0), None, Some(PaymentKind::Postpaid)).recharge_needed(), None, "billed, not recharged");
+        assert_eq!(on(usage(Some(660.0), None, None, None), LineType::Landline), Some((660.0, 752.4)));
+        assert_eq!(on(usage(None, Some(10.0), None, None), LineType::Mobile), None);
+        assert_eq!(on(usage(Some(40.0), Some(0.0), None, Some(PaymentKind::Postpaid)), LineType::Voice), None, "billed, not recharged");
+        // The carrier's own price with taxes, when it says.
+        let mut ardy = usage(Some(80.0), Some(10.0), None, None);
+        ardy.renewal_taxed_egp = Some(94.4);
+        assert_eq!(on(ardy, LineType::Voice), Some((70.0, 83.0)));
     }
 
     #[test]

@@ -336,9 +336,12 @@ appear once a server is connected.
 
 Refresh interval and carrier order also move to the server, since the server is what
 refreshes. So does **Recharge amounts** (Settings → General): the recharge a line needs to
-renew is shown without VAT, as carriers price their packages, or with Egypt's 14% VAT, and
-the server's messages and reports follow it. Amounts owed (a borrowed bundle) come from the
-carrier with VAT, so without VAT they're shown with it taken off. A server older than 0.7 isn't sent it, since
+renew is shown without taxes, as carriers price their packages, or as what you'll pay, and
+the server's messages and reports follow it. On a mobile line 70 of every 100 EGP recharged
+reach the balance, so a 120 EGP bundle takes 171.43; home internet and landlines pay 14% VAT
+on top of the price. What's already in the balance had its taxes taken, so it counts for as
+much more. Amounts owed (a borrowed bundle) come from the carrier with VAT, so without taxes
+they're shown with it taken off. A server older than 0.7 isn't sent it, since
 it would refuse the change; once updated, a server skips any change it doesn't know rather
 than refusing the rest. **Related bundles** (Settings → General) is shared the same way:
 **Together**, the default, shows add-ons, rollovers and gifts inside the bundle they add to,

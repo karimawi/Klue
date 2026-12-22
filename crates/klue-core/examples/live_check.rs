@@ -136,10 +136,11 @@ fn report(u: &Usage) {
             println!("  payments ({}):", list.len());
             for p in list.iter().take(6) {
                 println!(
-                    "    {}  {:>10} EGP  {:<24} after {}",
+                    "    {}  {:>10} EGP  {:<24} {:<18} after {}",
                     p.at.format("%Y-%m-%d %H:%M"),
                     format::money(p.amount_egp),
                     p.method.clone().unwrap_or_else(|| "—".into()),
+                    p.channel.clone().unwrap_or_default(),
                     p.balance_after.map(format::money).unwrap_or_else(|| "—".into()),
                 );
             }

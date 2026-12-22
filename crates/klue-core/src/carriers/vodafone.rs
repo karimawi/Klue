@@ -119,10 +119,12 @@ pub async fn fetch(number: &str, password: &str, ctx: &FetchContext<'_>) -> Resu
     // for data, the Flex page's for Flexes. Only lines with such a bucket ask for it.
     let mut products = Vec::new();
     let mut names_ar = HashMap::new();
+    let mut internet_page = None;
     if merges_products(&report, "data")
         && let Some(v) = product_inventory(&client, &access_token, &msisdn, "MIProfile", Lang::En, ctx).await
     {
         products.extend(parse_products(&v));
+        internet_page = Some(v);
         if let Some(ar) = product_inventory(&client, &access_token, &msisdn, "MIProfile", Lang::Ar, ctx).await {
             names_ar.extend(product_names_ar(&ar));
         }
@@ -162,12 +164,30 @@ pub async fn fetch(number: &str, password: &str, ctx: &FetchContext<'_>) -> Resu
         apply_flex_status(&mut usage, flex);
     }
     usage.renewal_egp = renewal_price(usage.package_name.as_deref(), plan_cost);
+    usage.renewal_taxed_egp = usage.renewal_egp.and_then(|price| flex_page.iter().chain(&internet_page).find_map(|v| taxed_price(v, price)));
     usage.consumption = consumption(&client, &access_token, &msisdn, ctx).await;
     usage.payments = payment_history(&client, &access_token, &payer, ctx).await;
     Ok(usage)
 }
 
-/// What the package costs each time it renews, without VAT. Flex packages and bundles say so
+/// What Vodafone lists a package at `price` for with taxes: its products have the price taken
+/// from the balance (`OPT-IN`, 120) and the one paid for it (`OPT-IN-TAX`, 171.43).
+fn taxed_price(products: &Value, price: f64) -> Option<f64> {
+    let listed = |p: &Value, trigger: &str| {
+        p["productPrice"].as_array()?.iter().find_map(|l| {
+            let is = l["priceCharacteristic"].as_array()?.iter().any(|c| j::text(&c["name"]).as_deref() == Some("PriceTrigger") && j::text(&c["value"]).as_deref() == Some(trigger));
+            is.then(|| j::num(&l["price"]["taxIncludedAmount"]["value"])).flatten()
+        })
+    };
+    products
+        .as_array()?
+        .iter()
+        .filter(|p| listed(p, "OPT-IN").is_some_and(|l| (l - price).abs() < 0.005))
+        .find_map(|p| listed(p, "OPT-IN-TAX"))
+        .filter(|t| *t > price && *t < price * 2.0)
+}
+
+/// What the package costs each time it renews, without taxes. Flex packages and bundles say so
 /// in their names ("Flex 100", "New Plus Bundle 98 LE"); else the plan's cost. Fakka cards
 /// are bought once, not renewed.
 fn renewal_price(package: Option<&str>, plan_cost: Option<f64>) -> Option<f64> {
@@ -386,7 +406,7 @@ pub(crate) fn parse_payments(v: &Value) -> Option<Vec<Payment>> {
                     (last4.len() >= 4).then(|| format!("Card •••• {}", &last4[last4.len() - 4..]))
                 });
             let kind = j::text(&p["paymentItem"][0]["@type"]).map(|t| humanize(&t));
-            Some(Payment { at, amount_egp: amount, method: card.or(kind), reference: j::text(&p["id"]), balance_after: None })
+            Some(Payment { at, amount_egp: amount, method: card.or(kind), method_ar: None, channel: None, channel_ar: None, reference: j::text(&p["id"]), balance_after: None })
         })
         .collect();
     out.sort_by_key(|p| std::cmp::Reverse(p.at));
@@ -397,7 +417,7 @@ pub(crate) fn parse_payments(v: &Value) -> Option<Vec<Payment>> {
 struct Plan {
     /// "Worry Free 14 PT". In Arabic, only if the name really is Arabic.
     name: Option<String>,
-    /// What it costs a month without VAT ("100 EGP"); a tariff without a fee says "N/A".
+    /// What it costs a month without taxes ("100 EGP"); a tariff without a fee says "N/A".
     cost: Option<f64>,
 }
 
@@ -683,6 +703,7 @@ pub(crate) fn parse_usage_with(
         balance_egp,
         owed_egp: (owed_egp > 0.0).then(|| (owed_egp * 100.0).round() / 100.0),
         renewal_egp: None,
+        renewal_taxed_egp: None,
         subscribed_at: main.starts_at,
         renews_at,
         bundles,
@@ -1031,6 +1052,19 @@ fn unit_of(units: &str) -> (Unit, f64) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_product_lists_its_price_with_taxes() {
+        let price = |value: &str, trigger: &str| json!({ "price": { "taxIncludedAmount": { "value": value } }, "priceCharacteristic": [{ "name": "FrequencyUOM", "value": "Day" }, { "name": "PriceTrigger", "value": trigger }] });
+        let products = json!([
+            { "description": "Rollover", "productPrice": [price("0", "OPT-IN")] },
+            { "description": "Stamp tax Credit Service", "productPrice": [] },
+            { "description": "New Plus Bundle 120LE-6000Mega", "productPrice": [price("120", "OPT-IN"), price("171.43", "OPT-IN-TAX"), price("171.43", "OPT-IN-CARD")] },
+        ]);
+        assert_eq!(taxed_price(&products, 120.0), Some(171.43));
+        assert_eq!(taxed_price(&products, 98.0), None, "another package's");
+        assert_eq!(taxed_price(&json!({}), 120.0), None);
+    }
 
     #[test]
     fn the_renewal_price_is_in_the_package_name_or_the_plan() {
