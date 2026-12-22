@@ -343,11 +343,17 @@ pick_target() {
   if [ -n "$image" ]; then
     target=$image
   else
-    # Another image is only downloaded from a registry its name gives, a mirror. A bare
-    # name was built here, and on Docker Hub it could be someone else's.
+    # Another image is only downloaded from a registry its name gives, a mirror. A name
+    # without one is on Docker Hub if the release workflow made the image, which it labels;
+    # otherwise it was built here, and on Docker Hub it could be someone else's.
     case $(lower "$ref_repo") in
       "$OFFICIAL") ;;
-      */*) case ${ref_repo%%/*} in *.* | *:* | localhost) ;; *) built_here=1 ;; esac ;;
+      */*)
+        case ${ref_repo%%/*} in
+          *.* | *:* | localhost) ;;
+          *) [ "$(iins "$old_id" '{{index .Config.Labels "io.github.karimawi.klue.published"}}')" = true ] || built_here=1 ;;
+        esac
+        ;;
       *) built_here=1 ;;
     esac
     if [ "$built_here" = 1 ] && [ "$pull" = 1 ]; then

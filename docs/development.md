@@ -65,6 +65,13 @@ It looks for the lines in the order [cli.md](cli.md) gives. While the app is ope
 
 The workflow builds Windows, macOS and Linux packages and publishes them as a pre-release, or leaves a draft with the build logs if something fails. The release body is `packaging/RELEASE_NOTES.md`. The app's update dialog lists every version from the new one down to the one installed, each with the `## New in X.Y.Z` section of its own release (releases up to 0.7 repeated earlier versions' sections; only the matching one is shown), and nothing after the first HTML comment. So each release lists only its own changes. The updater only offers full releases built from `main`: a pre-release is there to be tried first, and Klue offers it once it's edited into a full release (untick **Set as a pre-release**). The website's download buttons and the README's version badge follow the newest full release too.
 
+The tag also runs **Server image** (`.github/workflows/server-image.yml`), which publishes Klue Server as `ghcr.io/karimawi/klue-server`. To have it on Docker Hub too:
+
+1. On Docker Hub, create a public repository called `klue-server`, and an access token with Read & Write.
+2. Here, in **Settings → Secrets and variables → Actions**, add the variable `DOCKERHUB_USERNAME` and the secret `DOCKERHUB_TOKEN`.
+
+Each run then copies the same image to `<username>/klue-server`; without the variable, that step is skipped. The workflow labels its images `io.github.karimawi.klue.published`, which is how `update.sh` knows that one from Docker Hub, whose name has no registry in it, wasn't built on the machine.
+
 ## iced notes
 
 - No blurred shadows: tiny-skia redraws them unclipped and they pile up.
