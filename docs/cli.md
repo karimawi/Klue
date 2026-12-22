@@ -154,7 +154,7 @@ klue-cli settings refresh 3h                  # every line without its own inter
 klue-cli settings consolidate off             # each bundle on its own
 klue-cli settings taxes on                    # recharge amounts with taxes
 klue-cli settings alerts --at 20%,10% --apply # the alerts new lines start with, given to every line
-klue-cli settings theme dark                  # theme, language and clock are the app's on this computer
+klue-cli settings theme match-dark            # light, dark, match or match-dark; theme, language and clock are the app's on this computer
 ```
 
 Klue Server keeps the related bundles setting from 0.8 on. With an older one it's each app's own, as in the app: klue-cli changes the one of the Klue app here that follows the server, and without one says so.

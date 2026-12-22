@@ -405,7 +405,7 @@ impl App {
         let popup = Some(window) == self.popup;
         let carrier = if popup { Carrier::We } else { self.shown_carrier().unwrap_or(Carrier::We) };
         // Home mixes carriers, so it doesn't take one's colours.
-        let p = crate::theme::palette(self.snap.data.settings.theme, carrier, popup || self.home);
+        let p = crate::theme::palette(self.snap.data.settings.theme(), carrier, popup || self.home);
         let base = if p.bg.r + p.bg.g + p.bg.b < 1.5 { iced::Theme::Dark } else { iced::Theme::Light };
         iced::Theme::custom("Klue", iced::theme::Palette { background: p.bg, text: p.tx, ..base.palette() })
     }
@@ -680,7 +680,7 @@ impl App {
                 }
             }
             Message::SetTheme(theme) => {
-                self.shared.update(|d| d.settings.theme = theme);
+                self.shared.update(|d| d.settings.set_theme(theme));
                 Task::none()
             }
             Message::SetLang(lang) => {

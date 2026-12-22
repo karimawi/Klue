@@ -496,7 +496,7 @@ impl Server {
         let access = health.as_ref().and_then(|h| h.access.clone());
         if let (Via::App, Some(dir)) = (self.via, &self.dir) {
             let mine = Store::open(dir).map(|s| s.load().settings).unwrap_or_default();
-            data.settings.theme = mine.theme;
+            data.settings.set_theme(mine.theme());
             data.settings.lang = mine.lang;
             data.settings.clock = mine.clock;
             if access.is_some() {

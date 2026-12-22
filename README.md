@@ -41,7 +41,7 @@
 - **Usage graphs and statistics.** What was left after every refresh and what you used per day or per hour, with averages and the day you'll run out. Every past cycle and month is kept, to look into day by day or hour by hour.
 - **Alerts that land.** Low-quota and renewal notifications with sound, per number or for all of them, at as many points as you like (20% and again at 10%, say), even ones that came due while Klue was closed. A line that couldn't be refreshed gets a caution sign saying why.
 - **Arabic and English.** A fully mirrored right-to-left layout, using the carriers' own Arabic names.
-- **Light, Dark and Match.** Match dresses the app in each carrier's colours.
+- **Light, Dark and Match.** Match dresses the app in each carrier's own colours, on a light or a dark background.
 - **Stays out of the way.** A tray quick view of every number, launch at startup, built-in updates.
 - **Klue Server.** Run Klue on your own VPS in Docker and it checks your lines around the clock, even with your computer off. It sends alerts and a daily report through a Telegram bot, email and webhooks (Discord, Slack, Google Chat, Teams, ntfy), each chat, address and webhook with the lines you give it, and keeps every computer you use Klue on in step. Set up from the app with one key; switch back any time. Sub keys show another computer some of your lines and nothing else.
 - **klue-cli.** Everything from a terminal too: your lines, refreshes, statistics, alerts, settings and the server, with JSON for scripts. See [docs/cli.md](docs/cli.md).

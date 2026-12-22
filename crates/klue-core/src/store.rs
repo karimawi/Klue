@@ -36,6 +36,9 @@ pub enum Theme {
     Dark,
     /// Recolour the app with the selected carrier's colours.
     Match,
+    /// The same, on dark backgrounds.
+    #[serde(rename = "match-dark")]
+    MatchDark,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -87,7 +90,10 @@ pub enum Clock {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub theme: Theme,
+    /// The theme, as versions up to 0.8 know it: see [`Settings::theme`].
+    #[serde(rename = "theme")]
+    pub base_theme: Theme,
+    pub match_dark: bool,
     pub lang: Lang,
     pub clock: Clock,
     /// How often numbers refresh, unless they have their own [`Account::refresh`].
@@ -110,10 +116,22 @@ pub struct Settings {
     pub consolidate: bool,
 }
 
+impl Settings {
+    pub fn theme(&self) -> Theme {
+        if self.base_theme == Theme::Match && self.match_dark { Theme::MatchDark } else { self.base_theme }
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.match_dark = theme == Theme::MatchDark;
+        self.base_theme = if self.match_dark { Theme::Match } else { theme };
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: Theme::Light,
+            base_theme: Theme::Light,
+            match_dark: false,
             lang: Lang::En,
             clock: Clock::H24,
             refresh: RefreshEvery::Hour1,
@@ -1296,6 +1314,15 @@ mod tests {
     #[test]
     fn older_settings_get_the_new_defaults() {
         let old: Settings = serde_json::from_str(r#"{"theme":"dark","lang":"ar","refresh":"6h"}"#).unwrap();
+        // Versions up to 0.8 take a theme they don't know for a damaged file, so they get one
+        // they do.
+        let mut dark = old.clone();
+        for (theme, kept) in [(Theme::MatchDark, "match"), (Theme::Match, "match"), (Theme::Light, "light")] {
+            dark.set_theme(theme);
+            let saved = serde_json::to_value(&dark).unwrap();
+            assert_eq!((saved["theme"].as_str(), saved["match_dark"].as_bool()), (Some(kept), Some(theme == Theme::MatchDark)));
+            assert_eq!(serde_json::from_value::<Settings>(saved).unwrap().theme(), theme);
+        }
         assert_eq!((old.clock, old.carrier_order.len(), old.refresh), (Clock::H24, 0, RefreshEvery::Hours6));
         let twelve: Settings = serde_json::from_str(r#"{"clock":"12h","carrier_order":["orange","we"]}"#).unwrap();
         assert_eq!((twelve.clock, twelve.carrier_order.as_slice()), (Clock::H12, [Carrier::Orange, Carrier::We].as_slice()));
@@ -1382,7 +1409,7 @@ mod tests {
         let store = Store::open(&dir).unwrap();
         let mut data = AppData::default();
         data.accounts.push(Account::new(Carrier::We, LineType::Landline, "0223584417".into()));
-        data.settings.theme = Theme::Match;
+        data.settings.set_theme(Theme::Match);
         store.save(&data).unwrap();
         assert_eq!(store.load(), data);
 

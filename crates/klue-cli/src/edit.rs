@@ -514,7 +514,7 @@ pub enum SettingsCommand {
     Vat { switch: Switch },
     /// Related bundles as one (add-ons, rollovers and gifts with what they add to), or each on its own.
     Consolidate { switch: Switch },
-    /// Light, dark, or in the carrier's colours: the Klue app's on this computer.
+    /// Light, dark, or in the carrier's colours, light or dark: the Klue app's on this computer.
     Theme { theme: ThemeArg },
     /// English or Arabic: the Klue app's on this computer.
     Language { lang: LangArg },
@@ -530,6 +530,8 @@ pub enum ThemeArg {
     Dark,
     /// The selected carrier's colours.
     Match,
+    /// The selected carrier's colours, on dark backgrounds.
+    MatchDark,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -611,6 +613,7 @@ pub async fn settings(ctx: &Ctx, change: Option<&SettingsCommand>) -> Result<()>
                 ThemeArg::Light => Theme::Light,
                 ThemeArg::Dark => Theme::Dark,
                 ThemeArg::Match => Theme::Match,
+                ThemeArg::MatchDark => Theme::MatchDark,
             };
             ctx.backend.personal(Some(theme), None, None).await?;
             ctx.done(json!({ "theme": theme }), "Done.");
@@ -699,7 +702,7 @@ fn show_settings(ctx: &Ctx, view: &View) -> Result<()> {
             "consolidate": s.consolidate,
             "carrier_order": view.data.carriers(),
             "alerts": s.alerts,
-            "personal": personal.then(|| json!({ "theme": s.theme, "lang": s.lang, "clock": s.clock })),
+            "personal": personal.then(|| json!({ "theme": s.theme(), "lang": s.lang, "clock": s.clock })),
         }));
         return Ok(());
     }
@@ -716,10 +719,11 @@ fn show_settings(ctx: &Ctx, view: &View) -> Result<()> {
     if personal {
         println!("{}", text::paint("The Klue app on this computer", Style::Bold));
         let mut table = Table::new().indent(2);
-        table.row(vec![styled("Theme", Style::Dim), cell(match s.theme {
+        table.row(vec![styled("Theme", Style::Dim), cell(match s.theme() {
             Theme::Light => "light",
             Theme::Dark => "dark",
             Theme::Match => "the carrier's colours",
+            Theme::MatchDark => "the carrier's colours, dark",
         })]);
         table.row(vec![styled("Language", Style::Dim), cell(if s.lang == Lang::Ar { "Arabic" } else { "English" })]);
         table.row(vec![styled("Clock", Style::Dim), cell(if s.clock == Clock::H12 { "12-hour" } else { "24-hour" })]);

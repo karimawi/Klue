@@ -1,5 +1,6 @@
 //! Colours and widget styles. Light and Dark use the logo's colours (#FFBE32 and #1D1B1B);
-//! Match uses the selected carrier's (the tray popup always uses Light).
+//! the Match themes use the selected carrier's (Home and the tray popup, which show several,
+//! stay Light or Dark).
 
 use iced::{
     Background, Border, Color, Shadow,
@@ -98,97 +99,191 @@ pub const DARK: Palette = Palette {
     strip: rgb(0x242121),
 };
 
+// ---------------------------------------------------------------------------------------
+// The carriers' own colours, light and dark. Accents, title bars and the greys come from
+// their brands; what those have no colour for (tinted surfaces, an accent light enough to
+// read as text on a dark page) is a shade of the same colour.
+
+// te.eg names its purples #5C2C91 (dark), #7545AA (light) and #9C2799 (mid).
 const WE: Palette = Palette {
     bg: rgb(0xF5F2F8),
     sf: rgb(0xE9E2F1),
     tx: rgb(0x1E1430),
-    mu: rgba(0x1E1430, 0.64),
+    mu: rgba(0x1E1430, 0.68),
     dv: rgba(0x1E1430, 0.36),
     dvs: rgba(0x1E1430, 0.13),
-    ac: rgb(0x5C2D91),
-    ac_tx: rgb(0x5C2D91),
+    ac: rgb(0x5C2C91),
+    ac_tx: rgb(0x5C2C91),
     on: rgb(0xFFFFFF),
     danger: rgb(0xC21F3A),
-    ch: rgb(0x4A2378),
+    ch: rgb(0x5C2C91),
     cht: rgb(0xFFFFFF),
-    chm: rgba(0xFFFFFF, 0.72),
-    chdv: rgba(0xFFFFFF, 0.2),
-    ch_act: rgba(0xFFFFFF, 0.14),
+    chm: rgba(0xFFFFFF, 0.78),
+    chdv: rgba(0xFFFFFF, 0.22),
+    ch_act: rgba(0xFFFFFF, 0.15),
     ch_bar: rgb(0xFFFFFF),
     strip: rgb(0xE9E2F1),
 };
 
-const VODAFONE: Palette = Palette {
-    bg: rgb(0xF7F4F4),
-    sf: rgb(0xEFE7E7),
-    tx: rgb(0x231A1A),
-    mu: rgba(0x231A1A, 0.64),
-    dv: rgba(0x231A1A, 0.36),
-    dvs: rgba(0x231A1A, 0.13),
-    ac: rgb(0xE60000),
-    ac_tx: rgb(0xB80000),
+const WE_DARK: Palette = Palette {
+    bg: rgb(0x18111F),
+    sf: rgb(0x251B32),
+    tx: rgb(0xF3EEF8),
+    mu: rgba(0xF3EEF8, 0.64),
+    dv: rgba(0xF3EEF8, 0.26),
+    dvs: rgba(0xF3EEF8, 0.11),
+    ac: rgb(0x7545AA),
+    ac_tx: rgb(0xBE9BE6),
     on: rgb(0xFFFFFF),
-    danger: rgb(0xB80000),
+    danger: rgb(0xFF6F7D),
+    ch: rgb(0x2E1649),
+    cht: rgb(0xFFFFFF),
+    chm: rgba(0xFFFFFF, 0.68),
+    chdv: rgba(0xFFFFFF, 0.16),
+    ch_act: rgba(0xFFFFFF, 0.1),
+    ch_bar: rgb(0xBE9BE6),
+    strip: rgb(0x251B32),
+};
+
+// Vodafone Egypt's site: red #E60000, dark reds #BD0000 and #990000, greys #333333 and #F4F4F4.
+const VODAFONE: Palette = Palette {
+    bg: rgb(0xF4F4F4),
+    sf: rgb(0xEBEBEB),
+    tx: rgb(0x333333),
+    mu: rgba(0x333333, 0.8),
+    dv: rgba(0x333333, 0.36),
+    dvs: rgba(0x333333, 0.14),
+    ac: rgb(0xE60000),
+    ac_tx: rgb(0xBD0000),
+    on: rgb(0xFFFFFF),
+    danger: rgb(0xBD0000),
     ch: rgb(0xE60000),
     cht: rgb(0xFFFFFF),
-    chm: rgba(0xFFFFFF, 0.82),
+    chm: rgba(0xFFFFFF, 0.95),
     chdv: rgba(0xFFFFFF, 0.28),
     ch_act: rgba(0x000000, 0.16),
     ch_bar: rgb(0xFFFFFF),
-    strip: rgb(0xEFE7E7),
+    strip: rgb(0xEBEBEB),
 };
 
+const VODAFONE_DARK: Palette = Palette {
+    bg: rgb(0x1A1A1A),
+    sf: rgb(0x2B2B2B),
+    tx: rgb(0xF4F4F4),
+    mu: rgba(0xF4F4F4, 0.66),
+    dv: rgba(0xF4F4F4, 0.26),
+    dvs: rgba(0xF4F4F4, 0.11),
+    ac: rgb(0xE60000),
+    ac_tx: rgb(0xFF6666),
+    on: rgb(0xFFFFFF),
+    danger: rgb(0xFF8A7A),
+    ch: rgb(0x990000),
+    cht: rgb(0xFFFFFF),
+    chm: rgba(0xFFFFFF, 0.8),
+    chdv: rgba(0xFFFFFF, 0.22),
+    ch_act: rgba(0x000000, 0.2),
+    ch_bar: rgb(0xFFFFFF),
+    strip: rgb(0x2B2B2B),
+};
+
+// Orange's design system: orange #FF7900 with black text on it, black, white, and greys #EEEEEE,
+// #333333 and #141414. Its red is #CD3C14 on light and #FF4D4D on dark.
 const ORANGE: Palette = Palette {
-    bg: rgb(0x0B0B0B),
-    sf: rgb(0x1C1C1C),
+    bg: rgb(0xFFFFFF),
+    sf: rgb(0xEEEEEE),
+    tx: rgb(0x000000),
+    mu: rgba(0x000000, 0.65),
+    dv: rgba(0x000000, 0.32),
+    dvs: rgba(0x000000, 0.12),
+    ac: rgb(0xFF7900),
+    ac_tx: rgb(0xB35200),
+    on: rgb(0x000000),
+    danger: rgb(0xCD3C14),
+    ch: rgb(0x000000),
+    cht: rgb(0xFFFFFF),
+    chm: rgba(0xFFFFFF, 0.66),
+    chdv: rgba(0xFF7900, 0.45),
+    ch_act: rgba(0xFF7900, 0.2),
+    ch_bar: rgb(0xFF7900),
+    strip: rgb(0xEEEEEE),
+};
+
+const ORANGE_DARK: Palette = Palette {
+    bg: rgb(0x141414),
+    sf: rgb(0x2A2A2A),
     tx: rgb(0xFFFFFF),
     mu: rgba(0xFFFFFF, 0.62),
-    dv: rgba(0xFFFFFF, 0.3),
+    dv: rgba(0xFFFFFF, 0.28),
     dvs: rgba(0xFFFFFF, 0.11),
     ac: rgb(0xFF7900),
     ac_tx: rgb(0xFF7900),
     on: rgb(0x000000),
-    danger: rgb(0xFF5A4E),
+    danger: rgb(0xFF4D4D),
     ch: rgb(0x000000),
     cht: rgb(0xFFFFFF),
     chm: rgba(0xFFFFFF, 0.62),
     chdv: rgba(0xFF7900, 0.45),
     ch_act: rgba(0xFF7900, 0.16),
     ch_bar: rgb(0xFF7900),
-    strip: rgb(0x1C1C1C),
+    strip: rgb(0x2A2A2A),
 };
 
+// eand.com: red #E00800, indigo #191329, light grey #F4F3F5 and dark red #BB0700.
 const ETISALAT: Palette = Palette {
-    bg: rgb(0xF4F3F2),
-    sf: rgb(0xE8E6E4),
-    tx: rgb(0x1A1918),
-    mu: rgba(0x1A1918, 0.64),
-    dv: rgba(0x1A1918, 0.38),
-    dvs: rgba(0x1A1918, 0.13),
+    bg: rgb(0xF4F3F5),
+    sf: rgb(0xE7E5EA),
+    tx: rgb(0x191329),
+    mu: rgba(0x191329, 0.68),
+    dv: rgba(0x191329, 0.36),
+    dvs: rgba(0x191329, 0.13),
     ac: rgb(0xE00800),
-    ac_tx: rgb(0xB80700),
+    ac_tx: rgb(0xBB0700),
     on: rgb(0xFFFFFF),
-    danger: rgb(0xB80700),
-    ch: rgb(0x1A1918),
+    danger: rgb(0xBB0700),
+    ch: rgb(0x191329),
     cht: rgb(0xFFFFFF),
     chm: rgba(0xFFFFFF, 0.66),
     chdv: rgba(0xFFFFFF, 0.16),
     ch_act: rgba(0xFFFFFF, 0.1),
     ch_bar: rgb(0xE00800),
-    strip: rgb(0xE8E6E4),
+    strip: rgb(0xE7E5EA),
 };
 
-pub fn palette(theme: Theme, carrier: Carrier, popup: bool) -> Palette {
-    match theme {
-        Theme::Light => LIGHT,
-        Theme::Dark => DARK,
-        Theme::Match if popup => LIGHT,
-        Theme::Match => match carrier {
-            Carrier::We => WE,
-            Carrier::Vodafone => VODAFONE,
-            Carrier::Orange => ORANGE,
-            Carrier::Etisalat => ETISALAT,
-        },
+const ETISALAT_DARK: Palette = Palette {
+    bg: rgb(0x191329),
+    sf: rgb(0x272039),
+    tx: rgb(0xF4F3F5),
+    mu: rgba(0xF4F3F5, 0.66),
+    dv: rgba(0xF4F3F5, 0.26),
+    dvs: rgba(0xF4F3F5, 0.11),
+    ac: rgb(0xE00800),
+    ac_tx: rgb(0xFF6B5E),
+    on: rgb(0xFFFFFF),
+    danger: rgb(0xFF8578),
+    ch: rgb(0x0F0B1A),
+    cht: rgb(0xFFFFFF),
+    chm: rgba(0xFFFFFF, 0.64),
+    chdv: rgba(0xFFFFFF, 0.14),
+    ch_act: rgba(0xFFFFFF, 0.08),
+    ch_bar: rgb(0xE00800),
+    strip: rgb(0x272039),
+};
+
+/// `neutral` is where no carrier is shown: Home and the tray popup.
+pub fn palette(theme: Theme, carrier: Carrier, neutral: bool) -> Palette {
+    match (theme, carrier) {
+        (Theme::Light, _) => LIGHT,
+        (Theme::Dark, _) => DARK,
+        (Theme::Match, _) if neutral => LIGHT,
+        (Theme::MatchDark, _) if neutral => DARK,
+        (Theme::Match, Carrier::We) => WE,
+        (Theme::Match, Carrier::Vodafone) => VODAFONE,
+        (Theme::Match, Carrier::Orange) => ORANGE,
+        (Theme::Match, Carrier::Etisalat) => ETISALAT,
+        (Theme::MatchDark, Carrier::We) => WE_DARK,
+        (Theme::MatchDark, Carrier::Vodafone) => VODAFONE_DARK,
+        (Theme::MatchDark, Carrier::Orange) => ORANGE_DARK,
+        (Theme::MatchDark, Carrier::Etisalat) => ETISALAT_DARK,
     }
 }
 
@@ -197,7 +292,8 @@ pub fn swatches(theme: Theme) -> [Color; 4] {
     match theme {
         Theme::Light => [LIGHT.bg, LIGHT.sf, LIGHT.tx, LIGHT.ac],
         Theme::Dark => [DARK.bg, DARK.sf, DARK.tx, DARK.ac],
-        Theme::Match => [WE.ac, VODAFONE.ac, ORANGE.ac, ETISALAT.tx],
+        Theme::Match => [LIGHT.bg, WE.ac, VODAFONE.ac, ORANGE.ac],
+        Theme::MatchDark => [ORANGE_DARK.bg, WE_DARK.ac, VODAFONE_DARK.ac, ORANGE_DARK.ac],
     }
 }
 
@@ -384,5 +480,36 @@ pub fn scroller(p: Palette) -> impl Fn(&iced::Theme, scrollable::Status) -> scro
         style.horizontal_rail = rail;
         style.container = container::Style::default();
         style
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WCAG contrast of `a` over `b`.
+    fn contrast(a: Color, b: Color) -> f32 {
+        let a = Color { a: 1.0, ..mix(b, Color { a: 1.0, ..a }, a.a) };
+        let l = |c: Color| {
+            let f = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+        };
+        let (x, y) = (l(a).max(l(b)), l(a).min(l(b)));
+        (x + 0.05) / (y + 0.05)
+    }
+
+    #[test]
+    fn every_theme_can_be_read() {
+        for theme in [Theme::Light, Theme::Dark, Theme::Match, Theme::MatchDark] {
+            for carrier in Carrier::ALL {
+                let p = palette(theme, carrier, false);
+                let dark = matches!(theme, Theme::Dark | Theme::MatchDark);
+                assert_eq!(contrast(p.bg, Color::BLACK) < 3.0, dark, "{theme:?} {carrier:?} is the wrong kind of page");
+                for (what, text, on) in [("text", p.tx, p.bg), ("muted text", p.mu, p.bg), ("accent text", p.ac_tx, p.bg), ("errors", p.danger, p.bg), ("text on the accent", p.on, p.ac), ("the title bar", p.cht, p.ch), ("muted text in the title bar", p.chm, p.ch), ("text on surfaces", p.tx, p.sf)] {
+                    let c = contrast(text, on);
+                    assert!(c >= 4.4, "{theme:?} {carrier:?}: {what} has {c:.1}:1");
+                }
+            }
+        }
     }
 }

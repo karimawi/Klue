@@ -130,7 +130,7 @@ pub async fn answer(engine: &Engine, request: Request) -> Reply {
         Request::Personal { theme, lang, clock } => {
             engine.update(|d| {
                 if let Some(theme) = theme {
-                    d.settings.theme = theme;
+                    d.settings.set_theme(theme);
                 }
                 if let Some(lang) = lang {
                     d.settings.lang = lang;

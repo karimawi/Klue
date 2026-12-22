@@ -11,7 +11,8 @@ pub mod words;
 use std::collections::{BTreeMap, BTreeSet};
 
 use iced::{
-    Alignment, Color, Length, Task,
+    Alignment, Border, Color, Length, Task,
+    border::Radius,
     font::Weight,
     widget::{Space, button, column, container, row, scrollable, text_input},
 };
@@ -842,14 +843,19 @@ fn general<'a>(ctx: &Ctx<'a>, connected: bool) -> El<'a> {
     let s = ctx.s;
     let w = words(ctx.lang);
     let settings = &ctx.app.snap.data.settings;
-    let cards: Vec<El<'a>> = [(Theme::Light, s.light), (Theme::Dark, s.dark), (Theme::Match, s.match_long)]
+    let cards: Vec<El<'a>> = [(Theme::Light, s.light), (Theme::Dark, s.dark), (Theme::Match, s.match_long), (Theme::MatchDark, s.match_dark)]
         .into_iter()
         .map(|(t, name)| {
-            let on = settings.theme == t;
-            let swatches = row(theme::swatches(t).into_iter().map(|c| container(Space::new()).width(Length::Fill).height(46).style(move |_| theme::fill(c, 0.0)).into())).width(Length::Fill);
+            let on = settings.theme() == t;
+            let swatches = row(theme::swatches(t).into_iter().enumerate().map(|(i, c)| {
+                // The outer two follow the card's rounded corners.
+                let corners = Radius::default().top_left(if i == 0 { 10.0 } else { 0.0 }).top_right(if i == 3 { 10.0 } else { 0.0 });
+                container(Space::new()).width(Length::Fill).height(46).style(move |_| container::Style { background: Some(c.into()), border: Border { radius: corners, ..Border::default() }, ..Default::default() }).into()
+            }))
+            .width(Length::Fill);
             let card = column![swatches, container(ctx.text(name, 13.0, if on { Weight::ExtraBold } else { Weight::Normal }, p.tx)).padding([8, 10]).width(Length::Fill).align_x(ctx.start())];
             button(card)
-                .padding(0)
+                .padding(2)
                 .width(Length::FillPortion(1))
                 .style(move |_, _| button::Style { border: theme::border(if on { p.ac } else { p.dv }, 2.0, 12.0), ..Default::default() })
                 .on_press(Message::SetTheme(t))

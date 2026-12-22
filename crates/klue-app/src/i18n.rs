@@ -13,6 +13,7 @@ pub struct Strings {
     pub light: &'static str,
     pub dark: &'static str,
     pub match_long: &'static str,
+    pub match_dark: &'static str,
     pub add: &'static str,
     pub settings: &'static str,
     pub add_number: &'static str,
@@ -320,7 +321,7 @@ pub struct Strings {
 }
 
 pub static EN: Strings = Strings {
-    app: "Klue", light: "Light", dark: "Dark", match_long: "Match carrier", add: "Add", settings: "Settings",
+    app: "Klue", light: "Light", dark: "Dark", match_long: "Match carrier", match_dark: "Match carrier - Dark", add: "Add", settings: "Settings",
     add_number: "Add number", mobile: "Mobile", landline: "DSL", voice: "Landline", registered_to: "Registered to", refresh: "Refresh",
     rename: "Edit", alerts: "Alerts", package: "Package", below_alert: "Below alert", remaining: "remaining", change: "Change",
     next_renewal: "Next renewal", cycle: "Billing cycle", subscribed: "Subscribed", renews: "Renews", bundles: "Bundles & add-ons",
@@ -335,7 +336,7 @@ pub static EN: Strings = Strings {
     nick_hint: "Only changes how the number appears in Klue.", shown_as: "Shown as", use_owner: "Use owner name", save: "Save",
     quota_alerts: "Quota alerts", also_at: "And again at", add_alert: "Alert at another amount too", remove_alert: "Remove this alert", renewal_reminder: "Renewal reminder", remind_me: "Remind me",
     before_renewal: "before renewal", days: "Days", hours: "Hours", renew_day: "Also notify on renewal day", preview: "Preview",
-    theme: "Theme", match_hint: "Match carrier recolors the app to each carrier’s colors as you switch tabs.", language: "Language",
+    theme: "Theme", match_hint: "Match carrier recolors the app to each carrier’s own colors as you switch tabs, on a light or a dark background.", language: "Language",
     check_every: "Check quotas every", check_every_hint: "Numbers can have their own, from their Edit dialog.", check_number_every: "Check this number every", follow_settings: "As in Settings", check_number_hint: "Klue checks the number in the background this often. Refresh checks it now.", time_format: "Time format", startup: "Launch at startup", tray: "Keep running in the tray",
     disclaimer: "Unofficial app. Not affiliated with any carrier.", done: "Done", open_app: "Open Klue", settings_title: "Settings",
     empty_kicker: "No numbers",
@@ -524,7 +525,7 @@ pub static EN: Strings = Strings {
 };
 
 pub static AR: Strings = Strings {
-    app: "Klue", light: "فاتح", dark: "داكن", match_long: "ألوان الشركة", add: "إضافة", settings: "الإعدادات",
+    app: "Klue", light: "فاتح", dark: "داكن", match_long: "ألوان الشركة", match_dark: "ألوان الشركة - داكن", add: "إضافة", settings: "الإعدادات",
     add_number: "إضافة رقم", mobile: "محمول", landline: "DSL", voice: "أرضي", registered_to: "مسجّل باسم", refresh: "تحديث", rename: "تعديل",
     alerts: "التنبيهات", package: "الباقة", below_alert: "أقل من حد التنبيه", remaining: "متبقي", change: "تعديل",
     next_renewal: "التجديد القادم", cycle: "دورة الاشتراك", subscribed: "تاريخ الاشتراك", renews: "يتجدد", bundles: "الباقات والإضافات",
@@ -540,7 +541,7 @@ pub static AR: Strings = Strings {
     shown_as: "يظهر باسم", use_owner: "استخدام اسم صاحب الخط", save: "حفظ",
     quota_alerts: "تنبيهات الرصيد", also_at: "ومرة أخرى عند", add_alert: "تنبيه عند كمية أخرى أيضاً", remove_alert: "حذف هذا التنبيه", renewal_reminder: "تذكير التجديد", remind_me: "ذكّرني قبل", before_renewal: "من التجديد",
     days: "أيام", hours: "ساعات", renew_day: "تنبيه يوم التجديد أيضاً", preview: "معاينة", theme: "المظهر",
-    match_hint: "ألوان الشركة: يتغيّر لون التطبيق حسب الشركة عند التنقل بين التبويبات.", language: "اللغة",
+    match_hint: "ألوان الشركة: يتغيّر لون التطبيق حسب الشركة عند التنقل بين التبويبات، بخلفية فاتحة أو داكنة.", language: "اللغة",
     check_every: "تحديث الرصيد كل", check_every_hint: "يمكن أن يكون لكل رقم توقيته الخاص من نافذة تعديله.", check_number_every: "تحديث هذا الرقم كل", follow_settings: "كما في الإعدادات", check_number_hint: "يحدّث Klue الرقم في الخلفية بهذا التوقيت، وزر التحديث يحدّثه الآن.", time_format: "صيغة الوقت", startup: "التشغيل مع بدء النظام", tray: "العمل في الخلفية",
     disclaimer: "تطبيق غير رسمي وغير تابع لأي شركة اتصالات.", done: "تم", open_app: "فتح Klue", settings_title: "الإعدادات",
     empty_kicker: "لا توجد أرقام",
