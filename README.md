@@ -110,7 +110,7 @@ klue-cli server keys add Mom --line mom   # a sub key that shows one line
 
 ## Download
 
-Grab the latest build for Windows, macOS (Apple Silicon and Intel) or Linux (`.deb` and `.tar.gz`) from [Releases](https://github.com/karimawi/Klue/releases). The builds aren't code-signed yet; the release notes show how to open them the first time.
+Grab the latest build for Windows, macOS (Apple Silicon and Intel) or Linux (`.deb` and `.tar.gz`) from [Releases](https://github.com/karimawi/Klue/releases). On any Linux, Arch and Omarchy included, this installs or updates it for you, without root: `curl -fsSL https://klue.wkar.im/install.sh | sh`. The builds aren't code-signed yet; the release notes show how to open them the first time.
 
 ## Build from source
 

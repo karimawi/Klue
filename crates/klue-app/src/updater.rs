@@ -1,7 +1,8 @@
 //! Installing an update. Nothing gets killed: the running program is renamed aside (Windows
 //! allows that), the new one is copied to its path and started with `--after-update`, and
 //! this one quits. The new one waits for it to exit, then deletes the old file and puts its
-//! klue-cli next to itself. Disk images and packages go to the system installer instead.
+//! klue-cli next to itself. On Linux, a folder that only an administrator can write to asks
+//! for one first. Disk images and Debian packages go to the system installer instead.
 
 use std::path::{Path, PathBuf};
 
@@ -14,19 +15,26 @@ pub enum Outcome {
     Opened,
 }
 
-/// Release file suffixes for this build, best first.
+/// Release file suffix for this copy of Klue. The .deb is only for one that dpkg installed:
+/// other Linux distributions can't open it.
 pub fn suffixes() -> &'static [&'static str] {
+    static DEB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if cfg!(windows) {
         &["-windows-x64.zip"]
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         &["-macos-arm64.dmg"]
     } else if cfg!(target_os = "macos") {
         &["-macos-x64.dmg"]
-    } else if replaceable() {
-        &["-linux-x64.tar.gz", "-linux-x64.deb"]
-    } else {
+    } else if *DEB.get_or_init(|| current_exe().is_ok_and(|exe| from_deb(&exe, Path::new("/var/lib/dpkg/info/klue.list")))) {
         &["-linux-x64.deb"]
+    } else {
+        &["-linux-x64.tar.gz"]
     }
+}
+
+/// Whether `exe` is one of the files dpkg says it installed for Klue.
+fn from_deb(exe: &Path, list: &Path) -> bool {
+    std::fs::read_to_string(list).is_ok_and(|files| files.lines().any(|f| Path::new(f) == exe))
 }
 
 /// Download folder in the temp dir.
@@ -44,7 +52,11 @@ pub fn install(file: &Path) -> Result<Outcome, String> {
         Ok(Outcome::Restart)
     } else if name.ends_with(".tar.gz") {
         let new = extract_from_tarball(file)?;
-        replace_running(&new)?;
+        if replaceable() {
+            replace_running(&new)?;
+        } else {
+            replace_as_admin("pkexec", &current_exe()?, &new)?;
+        }
         relaunch()?;
         Ok(Outcome::Restart)
     } else if name.ends_with(".dmg") || name.ends_with(".deb") {
@@ -59,7 +71,7 @@ pub fn install(file: &Path) -> Result<Outcome, String> {
 const CLI: &str = if cfg!(windows) { "klue-cli.exe" } else { "klue-cli" };
 
 /// Where an update moves the running program: `Klue.exe.old`.
-fn old_path(exe: &Path) -> PathBuf {
+pub fn old_path(exe: &Path) -> PathBuf {
     let mut s = exe.as_os_str().to_owned();
     s.push(".old");
     PathBuf::from(s)
@@ -92,9 +104,38 @@ fn replace_running(new: &Path) -> Result<(), String> {
     replace(&current_exe()?, new)
 }
 
+/// Puts `new` and the klue-cli next to it over the ones in `exe`'s folder, as an administrator:
+/// polkit asks for the password. Each is moved into place whole, which a running program
+/// allows. `ask` runs the rest as an administrator: pkexec.
+fn replace_as_admin(ask: &str, exe: &Path, new: &Path) -> Result<(), String> {
+    const SCRIPT: &str = r#"set -e
+dir="$1"; shift
+while [ $# -gt 0 ]; do
+    cp -- "$1" "$dir/.$2.new"
+    chmod 755 "$dir/.$2.new"
+    mv -f -- "$dir/.$2.new" "$dir/$2"
+    shift 2
+done"#;
+    let (Some(dir), Some(name)) = (exe.parent(), exe.file_name()) else { return Err("can't find Klue's folder".into()) };
+    let mut command = std::process::Command::new(ask);
+    command.args(["/bin/sh", "-c", SCRIPT, "klue-update"]).arg(dir).arg(new).arg(name);
+    let cli = new.with_file_name(CLI);
+    if cli.is_file() {
+        command.arg(cli).arg(CLI);
+    }
+    let by_hand = format!("Klue is in {}, which only an administrator can change", dir.display());
+    match command.status() {
+        Ok(s) if s.success() => Ok(()),
+        // pkexec's own: 126 when the password wasn't given, 127 when it couldn't ask.
+        Ok(s) if s.code() == Some(126) => Err(format!("{by_hand}, and the password wasn't given")),
+        Ok(s) => Err(format!("{by_hand}, and asking for one failed ({s})")),
+        Err(e) => Err(format!("{by_hand}, and {ask}, which asks for one, couldn't start: {e}")),
+    }
+}
+
 /// Moves `exe` to [`old_path`] and copies `new` in its place; puts it back on failure. An `exe`
 /// that isn't there yet is just copied.
-fn replace(exe: &Path, new: &Path) -> Result<(), String> {
+pub fn replace(exe: &Path, new: &Path) -> Result<(), String> {
     let exe = exe.to_path_buf();
     let old = old_path(&exe);
     let _ = std::fs::remove_file(&old);
@@ -152,6 +193,10 @@ pub fn cleanup() {
 /// packages bring their own.
 pub fn update_cli() {
     let Ok(exe) = current_exe() else { return };
+    // Updated as an administrator, along with the app.
+    if !replaceable() {
+        return;
+    }
     let cli = exe.with_file_name(CLI);
     let new = match new_cli(&download_dir(crate::about::VERSION)) {
         Ok(Some(new)) => new,
@@ -253,6 +298,45 @@ mod tests {
         assert_eq!(old_path(Path::new("/opt/klue/klue")), PathBuf::from("/opt/klue/klue.old"));
         assert_eq!(strip_verbatim(PathBuf::from(r"\\?\C:\Klue\Klue.exe")), PathBuf::from(r"C:\Klue\Klue.exe"));
         assert_eq!(strip_verbatim(PathBuf::from(r"\\?\UNC\server\share")), PathBuf::from(r"\\?\UNC\server\share"));
+    }
+
+    #[test]
+    fn only_a_debian_install_updates_with_the_deb() {
+        let list = std::env::temp_dir().join(format!("klue-updater-test-{}.list", uuid::Uuid::new_v4()));
+        std::fs::write(&list, "/.\n/usr\n/usr/bin\n/usr/bin/klue\n/usr/bin/klue-cli\n").unwrap();
+        assert!(from_deb(Path::new("/usr/bin/klue"), &list));
+        // The .tar.gz on Debian, and any copy where dpkg knows nothing of Klue.
+        assert!(!from_deb(Path::new("/opt/klue/klue"), &list));
+        let _ = std::fs::remove_file(&list);
+        assert!(!from_deb(Path::new("/usr/bin/klue"), &list));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn an_administrator_replaces_a_running_program_and_its_cli() {
+        let root = std::env::temp_dir().join(format!("klue updater test {}", uuid::Uuid::new_v4()));
+        let (dir, update) = (root.join("opt/klue"), root.join("update"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&update).unwrap();
+        let exe = dir.join("klue");
+        std::fs::copy("/bin/sleep", &exe).unwrap();
+        std::fs::write(update.join("klue"), b"new app").unwrap();
+        std::fs::write(update.join(CLI), b"new cli").unwrap();
+        let mut running = std::process::Command::new(&exe).arg("30").spawn().unwrap();
+        // env stands in for pkexec: it runs what it's given too.
+        replace_as_admin("env", &exe, &update.join("klue")).unwrap();
+        assert!(running.try_wait().unwrap().is_none(), "the running program stopped");
+        let _ = running.kill();
+        let _ = running.wait();
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["klue", "klue-cli"]);
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new app");
+        assert_eq!(std::fs::read(dir.join(CLI)).unwrap(), b"new cli");
+        // The password wasn't given, or there's nothing to ask with.
+        assert!(replace_as_admin("false", &exe, &update.join("klue")).is_err());
+        assert!(replace_as_admin("klue-no-such-program", &exe, &update.join("klue")).unwrap_err().contains("couldn't start"));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

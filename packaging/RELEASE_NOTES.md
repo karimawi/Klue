@@ -4,6 +4,7 @@ This is a beta. If something looks off, please open an issue.
 
 ## New in 0.8.1
 - The recharge a line needs is now what you'll really pay. A mobile line gets 70 of every 100 EGP recharged, so renewing a 120 EGP bundle takes 171.43 rather than 136.80, and what's left in the balance counts for as much more. Home internet and landlines pay 14% VAT, or what WE lists for Ardy 50 and 80. It also says which renewal it's for
+- Arch, Omarchy, Fedora and other Linux systems without Debian packages: updates install the `.tar.gz` build instead of downloading a `.deb` nothing can open, asking for the administrator's password when Klue's folder needs it. Klue adds itself to the app launcher, and `curl -fsSL https://klue.wkar.im/install.sh | sh` installs it in one line
 - WE payments say where each one was paid, as WE records it: the My WE app, the WE website, a point of sale, an authorized dealer and so on. In Arabic, their method and channel are in Arabic too
 - Klue offers an update only once it's a full release on GitHub. A pre-release, there to be tried first, isn't offered
 - In Settings → General → About, Website opens Klue's website and the developer's name opens wkar.im
@@ -20,7 +21,7 @@ This is a beta. If something looks off, please open an issue.
 | macOS, Apple Silicon | `Klue-…-macos-arm64.dmg` |
 | macOS, Intel | `Klue-…-macos-x64.dmg` |
 | Ubuntu / Debian 22.04+ | `Klue-…-linux-x64.deb`: `sudo apt install ./Klue-…-linux-x64.deb` |
-| Other Linux | `Klue-…-linux-x64.tar.gz` (needs X11 or Wayland, and `libxkbcommon-x11` on X11) |
+| Other Linux | `curl -fsSL https://klue.wkar.im/install.sh \| sh`, or `Klue-…-linux-x64.tar.gz` (needs X11 or Wayland, and `libxkbcommon-x11` on X11) |
 
 ## First launch
 
