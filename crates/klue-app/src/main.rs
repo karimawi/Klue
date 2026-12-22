@@ -29,6 +29,12 @@ use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitEx
 
 fn main() -> iced::Result {
     let args: Vec<String> = std::env::args().collect();
+    // `klue lines` and the like are klue-cli's, which comes along. (On Windows and macOS,
+    // `klue` in a terminal is klue-cli already.)
+    #[cfg(unix)]
+    if !klue_engine::launch::opens_the_app(&args[1..]) {
+        hand_to_cli(&args[1..]);
+    }
     // --debug logs everything, minus iced/winit window dumps (icon pixels included),
     // cosmic-text layout timings and the HTTP pool's every reused connection (the server's
     // log is fetched every two seconds). RUST_LOG overrides it.
@@ -81,4 +87,17 @@ fn main() -> iced::Result {
     // Connected to Klue Server: the lines are there, and this copy follows it.
     server::resume(&shared, &dir);
     app::run(shared, minimized || quick_view, quick_view, debug)
+}
+
+/// Becomes klue-cli, which is next to this program, in the same terminal.
+#[cfg(unix)]
+fn hand_to_cli(args: &[String]) -> ! {
+    use std::os::unix::process::CommandExt;
+    let cli = std::env::current_exe().and_then(std::fs::canonicalize).map(|exe| exe.with_file_name("klue-cli"));
+    let e = match cli {
+        Ok(cli) => std::process::Command::new(cli).arg0("klue").args(args).exec(),
+        Err(e) => e,
+    };
+    eprintln!("klue: couldn't start klue-cli, which should be next to Klue: {e}");
+    std::process::exit(1);
 }

@@ -39,3 +39,7 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# Where the app is, for `klue` on its own.
+windows-registry = "0.6"

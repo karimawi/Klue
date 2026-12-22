@@ -19,6 +19,7 @@ mod backend;
 mod edit;
 mod find;
 mod lines;
+mod open;
 mod notice;
 mod server;
 mod stats;
@@ -59,7 +60,7 @@ pub fn gone(e: std::io::Error) -> ! {
     name = "klue-cli",
     version,
     about = "Klue from a terminal: your lines' quotas, refreshes, statistics and settings, and Klue Server",
-    after_help = "Without a command, it lists the lines. Lines are named by nickname, by number (the last \
+    after_help = "Without a command, klue-cli lists the lines, and klue opens the app. Lines are named by nickname, by number (the last \
                   four digits will do) or by carrier when it has one line. More: https://github.com/karimawi/Klue/blob/main/docs/cli.md"
 )]
 struct Cli {
@@ -294,6 +295,16 @@ impl Ctx {
 }
 
 fn main() -> ExitCode {
+    // `klue` on its own is the app; `klue-cli` on its own lists the lines.
+    if let Some(args) = open::asked() {
+        return match open::app(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("klue: couldn't open Klue: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let cli = Cli::parse();
     // Quiet unless asked: what goes wrong is told as the command's answer.
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {

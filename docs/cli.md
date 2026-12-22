@@ -15,14 +15,11 @@ Vodafone
 
 It comes with Klue 0.8 and later:
 
-- **Windows:** `klue-cli.exe` is next to `Klue.exe` in the zip. Run it from that folder, or add the folder to your `PATH`.
-- **macOS:** it's inside the app. To type `klue-cli` anywhere:
+From 0.8.1, Klue adds it to your `PATH` the first time you open the app, so in a new terminal `klue-cli` works anywhere, and so does `klue`: `klue lines` is `klue-cli lines`. On its own, `klue` opens the app, where `klue-cli` lists your lines. If Klue moves, open it once from its new place.
 
-  ```sh
-  sudo ln -s /Applications/Klue.app/Contents/MacOS/klue-cli /usr/local/bin/klue-cli
-  ```
-
-- **Linux:** the `.deb` installs it as `/usr/bin/klue-cli`; the `.tar.gz` has it next to `klue`.
+- **Windows:** `klue` and `klue-cli` go in `%LOCALAPPDATA%\Klue\bin`, which is added to your user's `Path`. `klue-cli.exe` is also next to `Klue.exe` in the zip.
+- **macOS:** they're links to the one inside the app, in `/usr/local/bin`. When only an administrator can change that folder, they go in `~/.local/bin`, which is added to your `PATH` in `~/.zprofile`.
+- **Linux:** the `.deb` installs both in `/usr/bin`. The `.tar.gz` and the [install script](../README.md#download) link them in `~/.local/bin`; if that isn't on your `PATH`, it is from the next time you sign in (through `~/.config/environment.d/60-klue.conf`). A `klue` or `klue-cli` of your own there is left alone.
 - **Klue Server:** it's in the image, and finds the server by itself:
 
   ```sh
