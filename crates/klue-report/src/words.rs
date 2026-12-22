@@ -218,6 +218,7 @@ pub fn problem(e: &FetchError, lang: Lang) -> &'static str {
         FetchError::InvalidNumber(_) => pick(lang, "Check the number", "رقم غير صحيح"),
         FetchError::NoPassword => pick(lang, "Password missing", "كلمة المرور غير محفوظة"),
         FetchError::Unsupported => pick(lang, "Not supported yet", "غير مدعوم بعد"),
+        _ if e.no_quota().is_some() => pick(lang, "Package may have expired", "ربما انتهت الباقة"),
         FetchError::Carrier(_) | FetchError::Unexpected(_) | FetchError::AlreadyAdded { .. } => pick(lang, "Carrier error", "خطأ من الشركة"),
     }
 }

@@ -1328,6 +1328,21 @@ pub fn error_text(e: &FetchError, carrier: Carrier, c: Clock, lang: Lang) -> Str
                 format!("Couldn’t reach {name}. Check your internet connection.")
             }
         }
+        // WE's Salefny lends a home internet line that ran out 5 GB for 10 EGP.
+        _ if e.no_quota() == Some(Carrier::We) => {
+            if ar {
+                format!("لا توجد باقة على هذا الخط لدى {name}، وغالباً لأن الباقة انتهت. جدّدها (باقة الإنترنت أو WE أرضي)، أو استخدم «سلفني» بـ10 جنيه لحين التجديد.")
+            } else {
+                format!("{name} shows no quota on this line. That usually means its package has expired: renew it (the internet package, or WE Ardy), or use Salefny for 10 EGP until you do.")
+            }
+        }
+        _ if e.no_quota().is_some() => {
+            if ar {
+                format!("لا توجد باقة على هذا الخط لدى {name}، وغالباً لأن الباقة انتهت. جدّدها ثم حدّث.")
+            } else {
+                format!("{name} shows no quota on this line. That usually means its package has expired: renew it, then refresh.")
+            }
+        }
         FetchError::Unexpected(detail) => {
             if ar {
                 format!("ردّت {name} بشكل غير متوقع ({detail}).")
@@ -1380,6 +1395,7 @@ pub fn error_title(e: &FetchError, lang: Lang) -> &'static str {
         FetchError::Network(_) if e.is_server_no_internet() => if ar { "لا يوجد إنترنت على الخادم" } else { "No internet on the server" },
         FetchError::Network(_) => if ar { "لا يوجد اتصال" } else { "No connection" },
         FetchError::AlreadyAdded { .. } => if ar { "مضاف بالفعل" } else { "Already in Klue" },
+        _ if e.no_quota().is_some() => if ar { "ربما انتهت الباقة" } else { "The package may have expired" },
         _ => if ar { "تعذّر التحقق" } else { "Couldn’t verify" },
     }
 }

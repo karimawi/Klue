@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::LineType;
+use crate::{Carrier, LineType};
 
 /// Why a refresh failed. Serializable so it can be shown after a restart.
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
@@ -49,6 +49,10 @@ pub enum FetchError {
 const NO_INTERNET: &str = "this computer isn't connected to the internet";
 /// The same, found by Klue Server while signing in for an app.
 const SERVER_NO_INTERNET: &str = "Klue Server isn't connected to the internet";
+/// The details when the carrier answers a home internet line with no quota at all. Worded as
+/// they always were, so errors saved by older versions are known for what they are.
+const WE_NO_QUOTA: &str = "WE returned no quota for this line";
+const ORANGE_NO_QUOTA: &str = "Orange returned no quota for this landline";
 
 impl FetchError {
     /// Errors where retrying soon won't help.
@@ -68,6 +72,20 @@ impl FetchError {
     /// [`FetchError::no_internet`] as an app tells it when the server found it.
     pub fn server_no_internet() -> Self {
         FetchError::Network(SERVER_NO_INTERNET.into())
+    }
+
+    /// The carrier has the line, but no quota on it: its package has most likely expired.
+    pub(crate) fn empty_line(carrier: Carrier) -> Self {
+        FetchError::Unexpected(if carrier == Carrier::Orange { ORANGE_NO_QUOTA } else { WE_NO_QUOTA }.into())
+    }
+
+    /// The carrier that found no quota on the line.
+    pub fn no_quota(&self) -> Option<Carrier> {
+        match self {
+            FetchError::Unexpected(detail) if detail == WE_NO_QUOTA => Some(Carrier::We),
+            FetchError::Unexpected(detail) if detail == ORANGE_NO_QUOTA => Some(Carrier::Orange),
+            _ => None,
+        }
     }
 
     pub fn is_server_no_internet(&self) -> bool {
@@ -99,5 +117,15 @@ mod tests {
         assert!(!FetchError::BadCredentials.is_no_internet());
         assert!(!FetchError::server_no_internet().is_no_internet());
         assert!(FetchError::server_no_internet().is_server_no_internet());
+    }
+
+    #[test]
+    fn a_line_without_quota_is_known_from_older_versions_too() {
+        let saved = r#"{"type":"unexpected","detail":"WE returned no quota for this line"}"#;
+        let old: FetchError = serde_json::from_str(saved).unwrap();
+        assert_eq!(old.no_quota(), Some(Carrier::We));
+        assert_eq!(serde_json::to_string(&FetchError::empty_line(Carrier::We)).unwrap(), saved);
+        assert_eq!(FetchError::empty_line(Carrier::Orange).no_quota(), Some(Carrier::Orange));
+        assert_eq!(FetchError::Unexpected("missing token".into()).no_quota(), None);
     }
 }

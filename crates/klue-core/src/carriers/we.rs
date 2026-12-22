@@ -978,7 +978,7 @@ pub(crate) fn build_usage(
     if has_quota && let Some(quota) = bundles.iter_mut().find(|b| b.kind == BundleKind::Data) {
         quota.name_ar = offering.name_ar.clone();
     }
-    let first = bundles.first().ok_or_else(|| FetchError::Unexpected("WE returned no quota for this line".into()))?;
+    let first = bundles.first().ok_or_else(|| FetchError::empty_line(crate::Carrier::We))?;
     let quota = has_quota.then(|| bundles.iter().find(|b| b.kind == BundleKind::Data)).flatten();
     Ok(Usage {
         owner_name,

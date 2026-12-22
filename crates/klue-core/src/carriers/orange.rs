@@ -909,7 +909,7 @@ pub(crate) fn home_internet_usage(
     order_bundles(&mut bundles);
     assign_keys(&mut bundles);
 
-    let first = bundles.first().ok_or_else(|| FetchError::Unexpected("Orange returned no quota for this landline".into()))?;
+    let first = bundles.first().ok_or_else(|| FetchError::empty_line(crate::Carrier::Orange))?;
     let package_name = package.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| first.name.clone());
     let renewal_egp = package.as_ref().and_then(|p| dsl_price(&p.name));
     let renews_at = package.as_ref().and_then(|p| p.expires_at).or(first.expires_at);

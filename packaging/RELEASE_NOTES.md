@@ -8,6 +8,7 @@ This is a beta. If something looks off, please open an issue.
 - Arch, Omarchy, Fedora and other Linux systems without Debian packages: updates install the `.tar.gz` build instead of downloading a `.deb` nothing can open, asking for the administrator's password when Klue's folder needs it. Klue adds itself to the app launcher, and `curl -fsSL https://klue.wkar.im/install.sh | sh` installs it in one line
 - New theme, **Match carrier - Dark**, and every carrier now has a light and a dark look in its own brand colors (Orange used to be dark only)
 - The tray's quick view opens faster, most of all the first time and after Klue has been idle
+- A WE line with no quota says what it usually is, an expired package, and what to do about it: renew it, or use Salefny
 - WE payments say where each one was paid, as WE records it: the My WE app, the WE website, a point of sale, an authorized dealer and so on. In Arabic, their method and channel are in Arabic too
 - Klue offers an update only once it's a full release on GitHub. A pre-release, there to be tried first, isn't offered
 - In Settings → General → About, Website opens Klue's website and the developer's name opens wkar.im

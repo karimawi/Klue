@@ -166,6 +166,11 @@ pub fn fetch_error(e: &FetchError) -> String {
         FetchError::Network(_) if e.is_no_internet() => "This computer isn't connected to the internet. Try again once it's back.".into(),
         FetchError::Network(_) if e.is_server_no_internet() => "Klue Server isn't connected to the internet, so it can't reach the carrier now.".into(),
         FetchError::Network(detail) => format!("Couldn't reach the carrier ({detail}). Check the internet connection."),
+        _ if e.no_quota().is_some() => format!(
+            "{} shows no quota on this line. That usually means its package has expired: renew it{}",
+            if e.no_quota() == Some(Carrier::We) { "WE" } else { "Orange" },
+            if e.no_quota() == Some(Carrier::We) { " (the internet package, or WE Ardy), or use Salefny for 10 EGP until you do." } else { ", then refresh." },
+        ),
         FetchError::Unexpected(detail) => format!("The carrier sent a response Klue didn't understand ({detail})."),
         FetchError::InvalidNumber(n) => format!("\"{n}\" isn't a number this kind of line has."),
         FetchError::Unsupported => "Klue can't read this carrier or kind of line yet.".into(),
@@ -192,6 +197,7 @@ pub fn fetch_error_short(e: &FetchError) -> &'static str {
         FetchError::Network(_) => "no connection",
         FetchError::NoPassword => "no password",
         FetchError::NoLine(_) => "line not found",
+        _ if e.no_quota().is_some() => "no quota",
         _ => "failed",
     }
 }
