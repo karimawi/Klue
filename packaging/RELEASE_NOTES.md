@@ -8,7 +8,9 @@ This is a beta. If something looks off, please open an issue.
 - A large widget can show up to six lines at once
 - Each widget has a key of its own that gets its picture and nothing else. Settings → Widgets lists them, gives you a script again, and revokes one at once
 - `klue-cli widgets` makes the same scripts from a terminal, and saves previews
-- Widgets need Klue Server 0.9: update your server too. "More about widgets", on the wizard's last page, has the steps for each phone and what to do when a widget doesn't show up
+- WE lines that pay for more than their package, like a router's rent or installment, say so. The recharge is given in two parts, "Recharge 395.00 EGP + 10.00 EGP + taxes", and what the second part is for is listed under the balance with its price and when it's due. Before, Klue counted the package alone
+- Home internet stops when the landline it runs on isn't renewed. When your WE account can see that landline, Klue checks it too, and says "The internet won't work until WE Ardy is renewed" with what to recharge it by. It shows on the line, on Home, in the tray's quick view, on widgets, in the server's messages and reports, and in `klue-cli`. If the landline isn't on your account, WE doesn't let Klue see it
+- Widgets need Klue Server 0.9, and a server has to be on 0.9 to read the two WE changes above: update yours too. "More about widgets", on the wizard's last page, has the steps for each phone and what to do when a widget doesn't show up
 
 <!-- The app's update dialog stops here. -->
 

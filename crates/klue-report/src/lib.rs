@@ -129,6 +129,7 @@ mod tests {
     #[test]
     fn a_line_whose_refresh_failed_has_the_caution_sign_and_says_why() {
         let mut accounts = lines();
+        accounts[1].usage.as_mut().unwrap().landline = None;
         let look = look(Lang::En);
         accounts[1].last_error = Some(klue_core::FetchError::Network("timed out".into()));
         accounts[1].last_attempt = Some(look.now - chrono::Duration::minutes(5));
@@ -150,6 +151,34 @@ mod tests {
                 std::fs::write(format!("{dir}/line-failing-{tag}.png"), line_png(&accounts[1], &look).unwrap()).unwrap();
                 let refs: Vec<&Account> = accounts.iter().collect();
                 std::fs::write(format!("{dir}/report-failing-{tag}.pdf"), report_pdf(&refs, Period::Cycle, &look).unwrap()).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn other_payments_and_a_stopped_landline_are_shown() {
+        let accounts = lines();
+        let mut look = look(Lang::En);
+        // The first has a router to pay for, the second a landline that ended.
+        let router = line::image(&accounts[0], &look).finish();
+        assert!(router.contains("PREMIUM Router") && router.contains("OTHER PAYMENTS") && router.contains("10.00 EGP"));
+        assert!(router.contains("Recharge 145.65") && router.contains(" + 10.00"));
+        look.vat_included = true;
+        assert!(line::image(&accounts[0], &look).finish().contains("11.40 EGP"));
+        look.vat_included = false;
+        let stopped = line::image(&accounts[1], &look).finish();
+        assert!(stopped.contains("The internet won’t work until WE Ardy is renewed (recharge the landline 36.40 EGP + taxes)"));
+        assert!(!router.contains("won’t work"));
+        if let Ok(dir) = std::env::var("KLUE_REPORT_OUT") {
+            for lang in [Lang::En, Lang::Ar] {
+                for vat_included in [false, true] {
+                    let look = Look { vat_included, ..super::tests::look(lang) };
+                    let tag = format!("{}{}", if lang == Lang::Ar { "ar" } else { "en" }, if vat_included { "-taxes" } else { "" });
+                    std::fs::write(format!("{dir}/fees-{tag}.png"), line_png(&accounts[0], &look).unwrap()).unwrap();
+                    std::fs::write(format!("{dir}/landline-{tag}.png"), line_png(&accounts[1], &look).unwrap()).unwrap();
+                    let refs: Vec<&Account> = accounts.iter().collect();
+                    std::fs::write(format!("{dir}/report-fees-{tag}.pdf"), report_pdf(&refs, Period::Cycle, &look).unwrap()).unwrap();
+                }
             }
         }
     }

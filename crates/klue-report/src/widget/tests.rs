@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Duration, Local, TimeZone, Timelike, Utc};
 use klue_core::{
-    Bundle, BundleKind, BundleState, Carrier, FetchError, LineType, Unit,
+    Bundle, BundleKind, BundleState, Carrier, Fee, FetchError, Landline, LandlineState, LineType, Unit,
     history::History,
     stats::{Day, Ledger, local_date},
     store::{Clock, Lang},
@@ -257,6 +257,22 @@ fn quota_counts_add_ons_and_gifts_and_shows_the_money() {
 }
 
 #[test]
+fn a_large_widget_lists_the_other_payments() {
+    for lang in [Lang::En, Lang::Ar] {
+        let mut line = HOME.line(lang);
+        line.usage.as_mut().unwrap().fees = vec![Fee { name: "PREMIUM Router".into(), name_ar: Some("راوتر PREMIUM".into()), egp: 10.0, due_at: None }];
+        for style in Style::ALL {
+            for size in [Size::Large, Size::W4x3] {
+                let svg = draw(&format!("fees-{}-{size:?}-{}", style.id(), if lang == Lang::Ar { "ar" } else { "en" }), &Widget { style: *style, size, lang, ..Default::default() }, &[&line]);
+                if lang == Lang::En {
+                    assert!(svg.contains(">145.65 + 10.00 EGP<") && svg.contains(">PREMIUM Router<") && svg.contains(">10.00 EGP<"), "{} {size:?}", style.id());
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn smaller_sizes_add_up_the_gifts_that_dont_fit() {
     let line = GIFTS.line(Lang::En);
     for style in Style::ALL {
@@ -300,6 +316,23 @@ fn whats_wrong_is_said() {
     let mut postpaid = DAD.line(Lang::En);
     postpaid.usage.as_mut().unwrap().balance_egp = None;
     assert!(small("no-balance", &postpaid)[0].contains(">Renews 14 Dec<"));
+
+    // Its landline ended: the quota's there and the internet isn't.
+    let mut stopped = HOME.line(Lang::En);
+    stopped.usage.as_mut().unwrap().landline = Some(Landline { state: LandlineState::Ended, package: None, package_ar: None, renews_at: None, recharge: None });
+    for style in Style::ALL {
+        for size in Size::ALL {
+            let svg = draw(&format!("wrong-landline-{}-{size:?}", style.id()), &Widget { style: *style, size: *size, ..Default::default() }, &[&stopped]);
+            assert!(*size == Size::Circle || svg.contains(">Renew WE Ardy<"), "{} {size:?}", style.id());
+        }
+        // Among several lines, on its own band or cell.
+        let others = [MOM.line(Lang::En), DAD.line(Lang::En), SHOP.line(Lang::En)];
+        for count in 1..=3 {
+            let lines: Vec<&Account> = std::iter::once(&stopped).chain(&others[..count]).collect();
+            let svg = draw(&format!("wrong-landline-{}-of{}", style.id(), count + 1), &Widget { style: *style, size: Size::Large, lines: vec![String::new(); count + 1], ..Default::default() }, &lines);
+            assert!(svg.contains(">Renew WE Ardy<"), "{} of {}", style.id(), count + 1);
+        }
+    }
 
     let mut new = HOME.line(Lang::En);
     new.usage = None;

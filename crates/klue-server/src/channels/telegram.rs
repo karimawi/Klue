@@ -387,7 +387,7 @@ async fn send_home(state: &Arc<State>, api: &Api, chat: i64, tab: Option<&str>) 
             (None, Some(m)) => (m.left.clone(), m.pct, m.low),
             (None, None) => ("—".into(), 0.0, false),
         };
-        caption.push_str(&format!("\n• <b>{}</b> · {} ({:.0}%){}", html(&f.name), html(&left), pct, marks(low, f.failing)));
+        caption.push_str(&format!("\n• <b>{}</b> · {} ({:.0}%){}", html(&f.name), html(&left), pct, marks(low, f.warn)));
     }
     caption.push_str(&format!("\n\n{}", footer(&look)));
     let others: Vec<Value> = groups
@@ -466,6 +466,9 @@ pub fn line_caption(f: &LineFacts, look: &Look) -> String {
     if let Some(recharge) = &f.recharge {
         s.push_str(&format!("\n{}", html(recharge)));
     }
+    for fee in &f.fees {
+        s.push_str(&format!("\n• {}", html(fee)));
+    }
     if let Some(calls) = &f.calls {
         s.push_str(&format!("\n{}", html(calls)));
     }
@@ -476,9 +479,12 @@ pub fn line_caption(f: &LineFacts, look: &Look) -> String {
             s.push_str(&format!("\n• {}: <b>{}</b> {of}", html(&b.name), html(&b.left)));
         }
     }
+    if let Some(landline) = &f.landline {
+        s.push_str(&format!("\n\n{} <b>{}</b>", text::WARN, html(landline)));
+    }
     let mut tail = Vec::new();
     if let Some(problem) = &f.problem {
-        tail.push(format!("{} {}", text::FAILED, html(problem)));
+        tail.push(format!("{} {}", text::WARN, html(problem)));
     }
     if let Some(checked) = &f.checked {
         tail.push(checked.clone());
@@ -490,16 +496,16 @@ pub fn line_caption(f: &LineFacts, look: &Look) -> String {
     truncate(s)
 }
 
-/// " 🔴" for a line below its alert, " ⚠️" for one whose last refresh failed.
-fn marks(low: bool, failing: bool) -> String {
+/// " 🔴" for a line below its alert, " ⚠️" for one that needs a look.
+fn marks(low: bool, warn: bool) -> String {
     let mut out = String::new();
     if low {
         out.push(' ');
         out.push_str(text::LOW);
     }
-    if failing {
+    if warn {
         out.push(' ');
-        out.push_str(text::FAILED);
+        out.push_str(text::WARN);
     }
     out
 }
@@ -592,8 +598,8 @@ pub async fn daily(state: &Arc<State>, chat: i64, pdf: &[u8], lines: &[Account])
     for account in lines {
         let f = text::facts(account, &look);
         match &f.main {
-            Some(m) => caption.push_str(&format!("\n• <b>{}</b> · {} ({:.0}%){}", html(&f.name), html(&m.left), m.pct, marks(m.low, f.failing))),
-            None if f.failing => caption.push_str(&format!("\n• <b>{}</b>{}", html(&f.name), marks(false, true))),
+            Some(m) => caption.push_str(&format!("\n• <b>{}</b> · {} ({:.0}%){}", html(&f.name), html(&m.left), m.pct, marks(m.low, f.warn))),
+            None if f.warn => caption.push_str(&format!("\n• <b>{}</b>{}", html(&f.name), marks(false, true))),
             None => {}
         }
     }
@@ -652,6 +658,12 @@ mod tests {
             let caption = line_caption(&text::facts(&data.accounts[0], &look), &look);
             assert!(caption.contains("62.4") && caption.contains("klue.wkar.im") && caption.contains("Home VPS"), "{caption}");
             assert!(caption.chars().count() <= 1024);
+            // The first line's router, and the second's landline that ended.
+            let router = if lang == Lang::Ar { "• راوتر PREMIUM\u{200F}: 10.00 جنيه، يُستحق في " } else { "• PREMIUM Router: 10.00 EGP, due " };
+            assert!(caption.contains(router) && !caption.contains(text::WARN), "{caption}");
+            let stopped = line_caption(&text::facts(&data.accounts[1], &look), &look);
+            let says = if lang == Lang::Ar { "الإنترنت لن يعمل حتى تُجدَّد باقة WE أرضي" } else { "The internet won’t work until WE Ardy is renewed" };
+            assert!(stopped.contains(&format!("{} <b>{says}", text::WARN)), "{stopped}");
         }
         let long = format!("{}\n<i>footer</i>", "line of text\n".repeat(200));
         let cut = truncate(long);

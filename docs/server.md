@@ -353,12 +353,16 @@ renew is shown without taxes, as carriers price their packages, or as what you'l
 the server's messages and reports follow it. On a mobile line 70 of every 100 EGP recharged
 reach the balance, so a 120 EGP bundle takes 171.43; home internet and landlines pay 14% VAT
 on top of the price. What's already in the balance had its taxes taken, so it counts for as
-much more. Amounts owed (a borrowed bundle) come from the carrier with VAT, so without taxes
-they're shown with it taken off. A server older than 0.7 isn't sent it, since
-it would refuse the change; once updated, a server skips any change it doesn't know rather
-than refusing the rest. **Related bundles** (Settings → General) is shared the same way:
-**Together**, the default, shows add-ons, rollovers and gifts inside the bundle they add to,
-in a brighter shade on its bar, and alerts on what they add up to.
+much more. A WE line can have other payments besides its package, like a router's rent. The
+recharge then has two amounts, the package's and theirs ("Recharge 395.00 EGP + 10.00 EGP +
+taxes"), and messages, line images and reports list what they're for. In a JSON webhook they
+are the line's `other_payments`, and `recharge_needed_egp` includes them. Amounts owed (a
+borrowed bundle) come from the carrier with VAT, so without taxes they're shown with it
+taken off. A server older than 0.7 isn't sent it, since it would refuse the change; once
+updated, a server skips any change it doesn't know rather than refusing the rest. **Related
+bundles** (Settings → General) is shared the same way: **Together**, the default, shows
+add-ons, rollovers and gifts inside the bundle they add to, in a brighter shade on its bar,
+and alerts on what they add up to.
 
 Settings from 0.6 are carried over when the server starts: the alerts and daily report set
 for Telegram as a whole go to each linked chat, email's recipients become one destination,
@@ -429,6 +433,12 @@ sees only its lines when it asks: Home, the carriers, a line, its graph, **Refre
 When a line's last refresh failed, a caution sign shows beside it on Home, in its tab and
 next to its name, with what went wrong and when it was tried. The images, the PDF report,
 Telegram's captions, the daily email and webhooks carry it too, with the same words.
+
+The same sign shows on a WE home internet line that won't work until its landline (WE Ardy)
+is renewed, with what to recharge the landline by. Klue checks the landline with every
+refresh of the internet line, when the WE account can see it. Its state (`active`, `ended`
+or `suspended`) is the line's `landline` in a JSON webhook. A landline that can only receive
+calls isn't counted as stopped: WE ties the internet to a suspended one.
 
 ## Telegram
 

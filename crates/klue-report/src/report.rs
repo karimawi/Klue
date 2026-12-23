@@ -105,10 +105,13 @@ pub(crate) fn report(accounts: &[&Account], period: Period, look: &Look) -> Opti
     for account in accounts {
         pages.new_page();
         pages.place(12.0, |svg, y| scaled(svg, y, |piece, x, y, w| line::header(piece, x, y, w, account, lang)));
-        if account.last_error.is_some() {
+        if account.needs_attention() {
             pages.place(12.0, |svg, y| scaled(svg, y, |piece, x, y, w| line::notice(piece, x, y, w, account, look)));
         }
         pages.place(12.0, |svg, y| figures_strip(svg, y, account, look));
+        if account.usage.as_ref().is_some_and(|u| !u.fees.is_empty()) {
+            pages.place(12.0, |svg, y| scaled(svg, y, |piece, x, y, w| line::fees(piece, x, y, w, account, look)));
+        }
         if let Some(main) = shown(account, None).bundle {
             let u = chart::usage(account, main, period, look.now);
             pages.place(12.0, |svg, y| graphs(svg, y, &u, true, look));
@@ -165,9 +168,9 @@ fn title(svg: &mut Svg, y: f32, accounts: &[&Account], period: Period, look: &Lo
 
 // Columns of the summary table, from the line's start.
 const COL_LEFT: f32 = MARGIN + 205.0;
-const COL_SHARE: f32 = MARGIN + 305.0;
+const COL_SHARE: f32 = MARGIN + 282.0;
 // Leaves the balance room for what renewing takes, under it.
-const COL_RENEWS: f32 = MARGIN + 378.0;
+const COL_RENEWS: f32 = MARGIN + 350.0;
 
 fn table_head(svg: &mut Svg, y: f32, lang: Lang) -> f32 {
     let caps = font(8.5, 700, MUTED);
@@ -185,7 +188,7 @@ fn table_row(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
     let h = 44.0;
     svg.tile(MARGIN, y + 10.0, 24.0, account.carrier);
     let name = font(10.5, 700, INK);
-    let failing = account.last_error.is_some();
+    let failing = account.needs_attention();
     let shown_name = svg.fit(&account.display_name(), name, COL_LEFT - MARGIN - 44.0 - if failing { 16.0 } else { 0.0 });
     svg.text(MARGIN + 32.0, y + 21.0, &shown_name, name, Align::Start);
     if failing {
@@ -218,7 +221,14 @@ fn table_row(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
     match account.recharge() {
         Some(needed) => {
             svg.text(W - MARGIN, y + 21.0, &balance, font(10.0, 600, INK), Align::End);
-            svg.text(W - MARGIN, y + 34.0, &words::recharge(needed, look.vat_included, true, lang), font(7.5, 600, MUTED), Align::End);
+            // Both amounts, or the two together where they don't fit beside the days. The
+            // line's own page has them apart.
+            let says = words::recharge(needed, look.vat_included, true, lang);
+            let fits = [7.5, 7.0].into_iter().map(|size| font(size, 600, MUTED)).find(|f| svg.width(&says, *f) <= W - MARGIN - COL_RENEWS - 46.0);
+            match fits {
+                Some(f) => svg.text(W - MARGIN, y + 34.0, &says, f, Align::End),
+                None => svg.text(W - MARGIN, y + 34.0, &words::recharge(needed.together(), look.vat_included, true, lang), font(7.5, 600, MUTED), Align::End),
+            }
         }
         None => svg.text(W - MARGIN, y + 25.0, &balance, font(10.0, 600, INK), Align::End),
     }
@@ -288,8 +298,16 @@ fn figures_strip(svg: &mut Svg, y: f32, account: &Account, look: &Look) -> f32 {
     if let Some(needed) = account.recharge() {
         let owing = usage.and_then(|u| u.owed_egp).is_some_and(|o| o > 0.0);
         let f = font(7.5, 600, MUTED);
-        let text = svg.fit(&words::recharge(needed, look.vat_included, true, lang), f, MARGIN + INNER - cols[3] - pad * 2.0);
-        svg.text(cols[3] + pad, y + if owing { 78.0 } else { 66.0 }, &text, f, Align::Start);
+        let room = MARGIN + INNER - cols[3] - pad * 2.0;
+        let at = y + if owing { 78.0 } else { 66.0 };
+        let one = words::recharge(needed, look.vat_included, true, lang);
+        match words::recharge_in_two(needed, look.vat_included, lang).filter(|_| !owing && svg.width(&one, f) > room) {
+            Some((amounts, taxes)) => {
+                svg.text(cols[3] + pad, at, &svg.fit(&amounts, f, room), f, Align::Start);
+                svg.text(cols[3] + pad, at + 10.0, taxes, f, Align::Start);
+            }
+            None => svg.text(cols[3] + pad, at, &svg.fit(&one, f, room), f, Align::Start),
+        }
     }
     h
 }

@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Datelike, Local, Timelike, Utc};
 use klue_core::{
-    BundleKind, BundleState, Carrier, Consumption, FetchError, LineType, Unit, format,
+    BundleKind, BundleState, Carrier, Consumption, FetchError, Landline, LandlineState, LineType, Unit, format,
     store::{Clock, Lang},
 };
 
@@ -1075,21 +1075,69 @@ pub fn state_name(state: BundleState, lang: Lang) -> Option<&'static str> {
 
 /// Under the balance: "Recharge 107.93 EGP + taxes to renew on 17 Jan", or with taxes
 /// "Recharge 154.19 EGP to renew on 17 Jan, taxes included"; "Enough for the next renewal"
-/// when the balance covers it.
+/// when the balance covers it. With other payments on the line, the package and the rest
+/// apart: "Recharge 395.00 EGP + 10.00 EGP + taxes to renew on 17 Jan".
 pub fn recharge_to_renew(needed: klue_core::Recharge, with_taxes: bool, on: Option<DateTime<Utc>>, lang: Lang) -> String {
     let ar = is_ar(lang);
-    let amount = needed.amount(with_taxes);
-    if amount <= 0.0 {
+    if needed.amount(with_taxes) <= 0.0 {
         return (if ar { "الرصيد يكفي للتجديد القادم" } else { "Enough for the next renewal" }).into();
     }
-    let m = format::money(amount);
+    let egp = |v: f64| format!("{} {}", format::money(v), strings(lang).egp);
+    let m = match needed.split(with_taxes) {
+        (package, Some(fees)) => format!("{} + {}", egp(package), egp(fees)),
+        (all, None) => egp(all),
+    };
     let on = on.map(|at| format!(" {} {}", if ar { "في" } else { "on" }, day_month(at, lang))).unwrap_or_default();
     match (ar, with_taxes) {
-        (false, false) => format!("Recharge {m} EGP + taxes to renew{on}"),
-        (false, true) => format!("Recharge {m} EGP to renew{on}, taxes included"),
-        (true, false) => format!("اشحن {m} جنيه + الضرائب للتجديد{on}"),
-        (true, true) => format!("اشحن {m} جنيه شاملة الضرائب للتجديد{on}"),
+        (false, false) => format!("Recharge {m} + taxes to renew{on}"),
+        (false, true) => format!("Recharge {m} to renew{on}, taxes included"),
+        (true, false) => format!("اشحن {m} + الضرائب للتجديد{on}"),
+        (true, true) => format!("اشحن {m} شاملة الضرائب للتجديد{on}"),
     }
+}
+
+/// Above a line's other payments, which are listed without taxes or with them.
+pub fn other_payments(with_taxes: bool, lang: Lang) -> &'static str {
+    match (is_ar(lang), with_taxes) {
+        (false, false) => "Other payments, before taxes",
+        (false, true) => "Other payments, taxes included",
+        (true, false) => "مدفوعات أخرى قبل الضرائب",
+        (true, true) => "مدفوعات أخرى شاملة الضرائب",
+    }
+}
+
+/// Notice title and text on a home internet line whose landline has stopped.
+pub fn landline_notice(landline: &Landline, with_taxes: bool, now: DateTime<Utc>, lang: Lang) -> (String, String) {
+    let ar = is_ar(lang);
+    let title = klue_report::words::landline_stops(landline, lang).to_string();
+    if landline.state == LandlineState::Suspended {
+        let body = match ar {
+            false => "WE suspended the landline this internet runs on, and the internet stops with it. Settle what’s due on the landline, or ask WE about it.",
+            true => "أوقفت وي الخط الأرضي الذي يعمل عليه هذا الإنترنت، ويتوقف الإنترنت معه. سدد المستحق على الخط الأرضي أو اسأل وي عنه.",
+        };
+        return (title, body.into());
+    }
+    let name = landline.package_in(lang).unwrap_or(if ar { "باقة WE أرضي" } else { "WE Ardy" });
+    let ended = landline.renews_at.filter(|at| *at < now).map(|at| day_month(at, lang));
+    let mut body = match (ar, ended) {
+        (false, Some(day)) => format!("{name} ended on {day}, and the internet runs on that landline."),
+        (false, None) => format!("{name} has ended, and the internet runs on that landline."),
+        (true, Some(day)) => format!("انتهت {name} في {day}، والإنترنت يعمل على هذا الخط الأرضي."),
+        (true, None) => format!("انتهت {name}، والإنترنت يعمل على هذا الخط الأرضي."),
+    };
+    if let Some(amount) = landline.recharge.map(|r| r.amount(with_taxes)) {
+        let m = format::money(amount);
+        body.push(' ');
+        body.push_str(&match (ar, amount > 0.0, with_taxes) {
+            (false, false, _) => "Its balance is enough to renew it.".into(),
+            (false, true, false) => format!("Recharge the landline {m} EGP + taxes to renew it."),
+            (false, true, true) => format!("Recharge the landline {m} EGP to renew it, taxes included."),
+            (true, false, _) => "رصيده يكفي لتجديدها.".into(),
+            (true, true, false) => format!("اشحن الخط الأرضي {m} جنيه + الضرائب لتجديدها."),
+            (true, true, true) => format!("اشحن الخط الأرضي {m} جنيه شاملة الضرائب لتجديدها."),
+        });
+    }
+    (title, body)
 }
 
 pub fn calls_label(lang: Lang) -> &'static str {
@@ -1691,13 +1739,41 @@ mod tests {
 
         assert_eq!((owed(1685.5, true, Lang::En), owed(79.8, true, Lang::Ar)), ("1,685.50 EGP owed".into(), "عليك 79.80 جنيه".into()));
         assert_eq!((owed(70.0, false, Lang::En), owed(70.0, false, Lang::Ar)), ("70.00 EGP + taxes owed".into(), "عليك 70.00 جنيه + الضرائب".into()));
-        let needed = klue_core::Recharge { balance: 107.93, pay: 154.19 };
+        let needed = klue_core::Recharge { balance: 107.93, pay: 154.19, ..Default::default() };
         assert_eq!(recharge_to_renew(needed, false, None, Lang::En), "Recharge 107.93 EGP + taxes to renew");
         assert_eq!(recharge_to_renew(needed, true, Some(by), Lang::En), "Recharge 154.19 EGP to renew on 8 Dec, taxes included");
         assert_eq!(recharge_to_renew(needed, true, Some(by), Lang::Ar), "اشحن 154.19 جنيه شاملة الضرائب للتجديد في 8 ديسمبر");
-        assert_eq!(recharge_to_renew(klue_core::Recharge { balance: 0.0, pay: 0.0 }, true, Some(by), Lang::En), "Enough for the next renewal");
+        assert_eq!(recharge_to_renew(klue_core::Recharge::default(), true, Some(by), Lang::En), "Enough for the next renewal");
+        // A router beside the package: 440.30 with it, of which 11.40 is the router's.
+        let both = klue_core::Recharge { balance: 396.23, pay: 451.7, fees_balance: 10.0, fees_pay: 11.4 };
+        assert_eq!(recharge_to_renew(both, false, Some(by), Lang::En), "Recharge 386.23 EGP + 10.00 EGP + taxes to renew on 8 Dec");
+        assert_eq!(recharge_to_renew(both, true, None, Lang::En), "Recharge 440.30 EGP + 11.40 EGP to renew, taxes included");
+        assert_eq!(recharge_to_renew(both, false, None, Lang::Ar), "اشحن 386.23 جنيه + 10.00 جنيه + الضرائب للتجديد");
         assert_eq!((settle_by_short(by, Lang::En), settle_by_short(by, Lang::Ar)), ("Settle by 8 Dec".into(), "سدد قبل 8 ديسمبر".into()));
         assert_eq!(state_name(BundleState::Frozen, Lang::Ar), Some("موقوفة"));
         assert_eq!(state_name(BundleState::Active, Lang::En), None);
+    }
+
+    #[test]
+    fn a_stopped_landline_says_what_renewing_it_takes() {
+        let ended = Utc.with_ymd_and_hms(2026, 12, 8, 10, 0, 0).unwrap();
+        let now = ended + chrono::Duration::days(5);
+        let mut l = Landline {
+            state: LandlineState::Ended,
+            package: Some("WE Ardy 40".into()),
+            package_ar: None,
+            renews_at: Some(ended),
+            recharge: Some(klue_core::Recharge { balance: 36.4, pay: 41.5, ..Default::default() }),
+        };
+        let (title, body) = landline_notice(&l, false, now, Lang::En);
+        assert_eq!(title, "The internet won’t work until WE Ardy is renewed");
+        assert_eq!(body, "WE Ardy 40 ended on 8 Dec, and the internet runs on that landline. Recharge the landline 36.40 EGP + taxes to renew it.");
+        assert!(landline_notice(&l, true, now, Lang::En).1.ends_with("Recharge the landline 41.50 EGP to renew it, taxes included."));
+        // Nothing known about the money, or about the package.
+        l.recharge = None;
+        l.package = None;
+        assert_eq!(landline_notice(&l, true, now, Lang::Ar).1, "انتهت باقة WE أرضي في 8 ديسمبر، والإنترنت يعمل على هذا الخط الأرضي.");
+        l.state = LandlineState::Suspended;
+        assert_eq!(landline_notice(&l, true, now, Lang::En).0, "The internet won’t work: its landline is suspended");
     }
 }

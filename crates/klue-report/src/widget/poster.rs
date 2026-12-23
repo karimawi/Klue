@@ -129,9 +129,20 @@ impl Face<'_> {
 
     fn days(&self, c: &mut Pen, right: f32, y: f32, room: f32) {
         let wide = c.text(right, y, &self.q.days_short, text(11.5, 600, self.p.text).end().faint(0.92));
-        if wide + 18.0 < room {
+        if wide + 18.0 < room && !self.q.stopped {
             self.sign(c, right - wide - 15.0, y, 11.0);
         }
+    }
+
+    /// The money where it stands alone, or what stops the internet instead. Returns its width.
+    fn alone(&self, c: &mut Pen, x: f32, y: f32, max: f32, size: f32) -> f32 {
+        if self.q.stopped {
+            // Smaller before it's cut short.
+            let size = [size, 12.0, 11.0, 10.5].into_iter().find(|s| *s <= size && width(&self.q.foot, *s, 650) <= max - 15.0).unwrap_or(10.5);
+            self.foot(c, x, y, max, size, Align::Start, &self.q.foot);
+            return max;
+        }
+        c.text(x, y, &self.q.money_alone, text(size, 750, self.p.text).within(max))
     }
 
     fn money(&self) -> Option<(Row, Kind)> {
@@ -163,7 +174,6 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, size: Size, look: Colours) {
     let f = Face { q, p: palette::poster(q.carrier, look), look };
     let (w, h, tx, big) = (c.w, c.h, f.p.text, f.p.number);
     c.rect(0.0, 0.0, w, h, 0.0, f.p.ground, 1.0);
-    let alone = text(12.0, 750, tx);
     let of = |size: f32| text(size, 600, tx).faint(0.92);
     match size {
         Size::Small => {
@@ -172,8 +182,10 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, size: Size, look: Colours) {
             number(c, &q.left, 14.0, 92.0, 130.0, 52.0, big);
             f.bar(c, 14.0, 102.0, 130.0, 6.0);
             f.chips(c, 14.0, 124.0, 11.5, 8.0, true);
-            let wide = c.text(14.0, 145.0, &q.money_alone, alone);
-            f.days(c, 144.0, 145.0, 126.0 - wide);
+            let wide = f.alone(c, 14.0, 145.0, 130.0, 12.0);
+            if !q.stopped {
+                f.days(c, 144.0, 145.0, 126.0 - wide);
+            }
         }
         Size::W2x2 => {
             c.text(13.0, 28.0, &q.name, text(12.5, 650, tx).within(78.0));
@@ -182,8 +194,10 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, size: Size, look: Colours) {
             c.text(13.0, 110.0, fitting(&[&q.of, &q.of_short], 11.5, 600, 104.0), of(11.5).within(104.0));
             f.bar(c, 13.0, 119.0, 104.0, 6.0);
             f.table(c, (13.0, 145.0, 104.0, 17.5), 11.0, false, &parts(q.rows(3)));
-            let wide = c.text(13.0, 206.0, &q.money_alone, alone);
-            f.days(c, 117.0, 206.0, 101.0 - wide);
+            let wide = f.alone(c, 13.0, 206.0, 104.0, 12.0);
+            if !q.stopped {
+                f.days(c, 117.0, 206.0, 101.0 - wide);
+            }
         }
         Size::W4x2 => {
             c.text(15.0, 29.0, &q.name, text(13.0, 650, tx).within(190.0));
@@ -202,8 +216,8 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, size: Size, look: Colours) {
             number(c, &q.left, 13.0, 70.0, 112.0, 36.0, big);
             f.bar(c, 13.0, 79.0, 112.0, 5.0);
             c.text(13.0, 95.5, fitting(&[&q.of, &q.of_short], 11.0, 600, 112.0), of(11.0).within(112.0));
-            let wide = c.text(144.0, 26.0, &q.money_alone, text(13.0, 750, tx).within(96.0));
-            if wide < 80.0 {
+            let wide = f.alone(c, 144.0, 26.0, 96.0, 13.0);
+            if wide < 80.0 && !q.stopped {
                 f.sign(c, 149.0 + wide, 26.0, 11.0);
             }
             f.logo(c, 245.0, 12.0, 18.0);
@@ -222,6 +236,7 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, size: Size, look: Colours) {
             rows.extend(others.into_iter().map(|r| (r, Kind::Other)));
             rows.extend(f.money());
             rows.extend(q.needs.clone().map(|(name, left)| (Row { name, left, total: None, shade: 0 }, Kind::Plain)));
+            rows.extend(q.fee_rows(rows.len()).into_iter().map(|r| (r, Kind::Plain)));
             let count = rows.len();
             let gap = if count < 6 {
                 24.0
@@ -266,7 +281,7 @@ pub(super) fn band(c: &mut Pen, q: &Quota, look: Colours) {
         c.text(side, 18.0, &q.name, text(11.5, 650, tx).within(half - side - 12.0));
         let wide = number(c, &q.left, side, 49.0, 104.0, 23.0, f.p.number);
         c.text(side + wide + 4.0, 49.0, q.unit_name, text(11.0, 650, tx).faint(0.92));
-        c.text(half, 19.0, &q.money_alone, text(12.0, 750, tx).within(right - half - 22.0));
+        f.alone(c, half, 19.0, right - half - 22.0, 12.0);
         f.logo(c, right - 16.0, 7.0, 16.0);
         f.bar(c, half, 27.5, right - half, 5.0);
         let end = f.chips(c, half, 49.0, 11.0, 5.5, false) - 5.5;
@@ -291,7 +306,7 @@ pub(super) fn band(c: &mut Pen, q: &Quota, look: Colours) {
     let low = h - if big { 12.0 } else { 9.0 };
     c.text(side, low, &q.of, text(11.0, 600, tx).faint(0.92).within(half - side - 8.0));
     f.logo(c, right - 18.0, 11.0, 18.0);
-    c.text(half, if big { 25.0 } else { 24.0 }, &q.money_alone, text(13.0, 750, tx).within(right - half - 24.0));
+    f.alone(c, half, if big { 25.0 } else { 24.0 }, right - half - 24.0, 13.0);
     f.bar(c, half, h * 0.5 + if big { 2.0 } else { 1.0 }, right - half, 6.0);
     let y = h - if big { 14.0 } else { 11.0 };
     let end = f.chips(c, half, y, 11.0, 7.0, false);

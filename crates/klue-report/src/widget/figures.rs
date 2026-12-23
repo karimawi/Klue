@@ -67,6 +67,8 @@ pub(super) struct Quota {
     pub days: String,
     /// What the next renewal takes: a label and an amount.
     pub needs: Option<(String, String)>,
+    /// What the line pays for besides its package, and how much.
+    pub fees: Vec<(String, String)>,
     safe: Option<String>,
     average: Option<String>,
     /// The line at the bottom: the renewal, or what's wrong.
@@ -75,6 +77,9 @@ pub(super) struct Quota {
     /// Drawn in the warning colours.
     pub low: bool,
     pub ended: bool,
+    /// The internet won't work until its landline is back. Said even where there's no room
+    /// for `foot` otherwise, in place of the money.
+    pub stopped: bool,
 }
 
 /// "88.2", "1,470": a decimal only where there's room for it.
@@ -195,14 +200,18 @@ impl Quota {
         };
 
         let needs = account.recharge().map(|r| {
-            let amount = r.amount(look.vat_included);
-            if amount <= 0.0 {
+            let (package, fees) = r.split(look.vat_included);
+            if package <= 0.0 {
                 (pick(lang, "Next renewal", "الرصيد يكفي").to_string(), pick(lang, "Covered", "للتجديد").to_string())
             } else {
                 let label = if look.vat_included { pick(lang, "Recharge", "اشحن") } else { pick(lang, "Recharge + taxes", "اشحن + ضرائب") };
-                (label.to_string(), egp(amount, lang))
+                (label.to_string(), match fees {
+                    Some(fees) => format!("{} + {}", format::money(package), egp(fees, lang)),
+                    None => egp(package, lang),
+                })
             }
         });
+        let fees = usage.fees.iter().map(|f| (f.name_in(lang).to_string(), egp(f.amount(account.line, look.vat_included), lang))).collect();
 
         // A day early or more: a carrier's own rounding can say less.
         let early = runs_out.filter(|out| renews.is_none_or(|r| r - *out >= Duration::hours(24)));
@@ -214,11 +223,15 @@ impl Quota {
             mark = Some(Mark::Warning);
             low = true;
         };
+        let stopped = usage.landline_stopped().filter(|_| !expired && !gone);
         if expired {
             let day = date.clone().unwrap_or_default();
             warn(if ar { format!("انتهت {day}") } else { format!("Ended {day}") });
         } else if gone {
             warn(pick(lang, "May have ended", "ربما انتهت").into());
+        } else if let Some(landline) = stopped {
+            // The internet has quota, and won't work.
+            warn(words::landline_short(landline, lang).into());
         } else if let Some(state) = words::state_name(b.state, lang).filter(|_| matches!(b.state, BundleState::Frozen | BundleState::Inactive)) {
             warn(state.into());
         } else if remaining <= 0.0 {
@@ -231,6 +244,7 @@ impl Quota {
             warn(if ar { format!("تنفد {day}") } else { format!("Runs out {day}") });
         }
 
+        let stopped = stopped.is_some();
         let size = (b.total > 0.0).then(|| format::amount_short(if total >= 1000.0 { total.round() } else { total }, unit));
         let left_of = |t: &String| if ar { format!("من {t}") } else { format!("of {t}") };
         let of_short = size.as_ref().map(left_of);
@@ -260,12 +274,14 @@ impl Quota {
             days_short: if ended { String::new() } else { days_short },
             days,
             needs,
+            fees,
             safe: safe.filter(|_| !ended).map(|s| with_unit(s, unit, lang)),
             average: per_day.map(|a| with_unit(a, unit, lang)),
             foot,
             mark,
             low,
             ended,
+            stopped,
         })
     }
 
@@ -294,6 +310,17 @@ impl Quota {
         let rows = self.rows(8 - others);
         let others = self.others[..others].iter().map(|(name, left, total)| Row { name: name.clone(), left: left.clone(), total: Some(total.clone()), shade: 0 }).collect();
         (rows, others)
+    }
+
+    /// Rows for the other payments, where a large widget with `count` rows has the room.
+    pub fn fee_rows(&self, count: usize) -> Vec<Row> {
+        let room = 8usize.saturating_sub(count);
+        self.fees.iter().take(room).map(|(name, left)| Row { name: name.clone(), left: left.clone(), total: None, shade: 0 }).collect()
+    }
+
+    /// The money where it stands alone, or what stops the internet instead.
+    pub fn alone(&self) -> &str {
+        if self.stopped { &self.foot } else { &self.money_alone }
     }
 
     /// "of 140", beside a row's amount.

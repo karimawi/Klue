@@ -66,13 +66,13 @@ pub(crate) fn card(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, car
     svg.tile(x + pad, y + pad, 36.0, account.carrier);
 
     let name_x = x + pad + 36.0 + 12.0;
-    let name_w = w - (name_x - x) - pad - if account.last_error.is_some() { 24.0 } else { 0.0 };
+    let name_w = w - (name_x - x) - pad - if account.needs_attention() { 24.0 } else { 0.0 };
     let name = font(15.0, 600, INK);
     let shortened = svg.fit(&account.display_name(), name, name_w);
     svg.text(name_x, y + pad + 15.0, &shortened, name, Align::Start);
     svg.line_icon(name_x, y + pad + 22.0, 12.0, account.line, MUTED);
     svg.text(name_x + 17.0, y + pad + 32.5, &account.pretty_number(), font(12.5, 400, MUTED), Align::Start);
-    if account.last_error.is_some() {
+    if account.needs_attention() {
         svg.caution(x + w - pad - 17.0, y + pad + 1.0, 17.0);
     }
 
@@ -100,8 +100,10 @@ pub(crate) fn card(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, car
         }
     }
 
-    let foot = foot(account, card, &s, look.now, lang);
-    let small = font(12.0, 400, MUTED);
+    let (foot, small) = match account.usage.as_ref().and_then(|u| u.landline_stopped()) {
+        Some(l) => (words::landline_brief(l, lang).to_string(), font(12.0, 600, DANGER)),
+        None => (foot(account, card, &s, look.now, lang), font(12.0, 400, MUTED)),
+    };
     let foot = svg.fit(&foot, small, w - pad * 2.0);
     svg.text(x + pad, y + CARD_H - pad - 2.0, &foot, small, Align::Start);
 }

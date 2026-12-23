@@ -35,11 +35,11 @@
 
 ## Features
 
-- **Every line at a glance.** What's left, the package and its speed, the balance and what to recharge before the package renews (before taxes, or what you'll really pay), the renewal date, the payment history and, on Vodafone, the minutes used on calls, for each of your numbers.
+- **Every line at a glance.** What's left, the package and its speed, the balance and what to recharge before the package renews (before taxes, or what you'll really pay, with a WE line's other payments such as a router's rent listed apart), the renewal date, the payment history and, on Vodafone, the minutes used on calls, for each of your numbers.
 - **Related bundles together.** Add-ons, rollovers and gifts show inside the bundle they add to, in a brighter shade on its bar, with alerts on what they add up to; or each on its own, if you prefer. Vodafone's gift units get their own bundle instead of swelling the main one.
 - **Home.** The lines you pick, from any carrier, as cards on one page, in tabs of your own. A line can have a card for each bundle you want to watch.
 - **Usage graphs and statistics.** What was left after every refresh and what you used per day or per hour, with averages and the day you'll run out. Every past cycle and month is kept, to look into day by day or hour by hour.
-- **Alerts that land.** Low-quota and renewal notifications with sound, per number or for all of them, at as many points as you like (20% and again at 10%, say), even ones that came due while Klue was closed. A line that couldn't be refreshed gets a caution sign saying why.
+- **Alerts that land.** Low-quota and renewal notifications with sound, per number or for all of them, at as many points as you like (20% and again at 10%, say), even ones that came due while Klue was closed. A line that couldn't be refreshed gets a caution sign saying why, and so does WE home internet that won't work until its landline is renewed.
 - **Arabic and English.** A fully mirrored right-to-left layout, using the carriers' own Arabic names.
 - **Light, Dark and Match.** Match dresses the app in each carrier's own colours, on a light or a dark background.
 - **Stays out of the way.** A tray quick view of every number, launch at startup, built-in updates.

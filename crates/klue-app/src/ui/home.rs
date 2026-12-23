@@ -331,7 +331,12 @@ fn card<'a>(ctx: &Ctx<'a>, card: &'a Card, account: &'a Account, index: usize, a
         (Some(_), None) => Vec::new(),
         (None, _) => usage.and_then(|u| u.package_in(ctx.lang)).map(String::from).into_iter().chain(renews).collect(),
     };
-    let content = column![ctx.row(head).spacing(12), amount, ctx.muted(foot.join(" · "), 12.0)].spacing(14).padding(16).width(Length::Fill).height(Length::Fill);
+    // Quota is no use while the landline under the internet is stopped.
+    let foot = match usage.and_then(|u| u.landline_stopped()) {
+        Some(l) => ctx.text(klue_report::words::landline_brief(l, ctx.lang), 12.0, Weight::Semibold, p.danger),
+        None => ctx.muted(foot.join(" · "), 12.0),
+    };
+    let content = column![ctx.row(head).spacing(12), amount, foot].spacing(14).padding(16).width(Length::Fill).height(Length::Fill);
 
     let me = DragItem::Card(card.clone());
     let (dragged, drop) = drag_marks(ctx, &me, index, |item| match item {

@@ -149,16 +149,23 @@ impl Face<'_> {
         }
     }
 
+    /// The money and the days to the renewal, or what stops the internet instead.
+    fn last_row(&self, c: &mut Pen, x: f32, right: f32, y: f32) {
+        if self.q.stopped {
+            return self.foot(c, x, y, right - x);
+        }
+        let wide = c.text(x, y, &self.q.money_alone, text(12.0, 750, self.ink));
+        self.days(c, right, y, right - x - 4.0 - wide);
+    }
+
     fn draw(&self, c: &mut Pen, place: Place) {
         let (w, h, q, tx, level) = (self.w, self.h, self.q, self.ink, self.level);
-        let alone = text(12.0, 750, tx);
         match place {
             Place::Whole(Size::Small) => {
                 let top = self.head_y(14.0, 20.0);
                 self.head(c, 14.0, top, 20.0, 12.5, w - 55.0);
                 let (ys, rest) = flow(h - 14.0, &[(12.0, 19.0), (11.5, 18.0), (12.0, 16.0)], level, 6.5);
-                let wide = c.text(14.0, ys[0], &q.money_alone, alone);
-                self.days(c, w - 14.0, ys[0], w - 32.0 - wide);
+                self.last_row(c, 14.0, w - 14.0, ys[0]);
                 self.chips(c, 14.0, ys[1]);
                 self.of(c, 14.0, ys[2], 12.0, w - 28.0);
                 self.hero(c, 14.0, rest, top + 26.0, 48.0, w - 28.0);
@@ -171,8 +178,7 @@ impl Face<'_> {
                 lines.extend(rows.iter().map(|_| (11.5, 18.0)));
                 lines.push((12.0, 17.0));
                 let (ys, rest) = flow(h - 15.0, &lines, level, 6.5);
-                let wide = c.text(13.0, ys[0], &q.money_alone, alone);
-                self.days(c, w - 13.0, ys[0], w - 30.0 - wide);
+                self.last_row(c, 13.0, w - 13.0, ys[0]);
                 for (row, y) in rows.iter().rev().zip(&ys[1..]) {
                     self.part(c, 13.0, w - 13.0, *y, row, 11.0, false);
                 }
@@ -210,7 +216,7 @@ impl Face<'_> {
                     self.part(c, 150.0, w - 15.0, *y, row, 11.0, false);
                 }
                 let y = if rows.len() < 3 || ys[ys.len() - 2] > top + 26.0 { top + 13.4 } else { ys[ys.len() - 1].min(26.0) };
-                let wide = c.text(w - 15.0, y, &q.money_alone, text(13.0, 750, tx).end().within(126.0));
+                let wide = c.text(w - 15.0, y, q.alone(), text(13.0, 750, tx).end().within(126.0));
                 self.sign(c, w - 32.0 - wide, y, 11.0);
             }
             Place::Whole(Size::Large | Size::W4x3) => self.large(c, place == Place::Whole(Size::Large)),
@@ -241,8 +247,7 @@ impl Face<'_> {
                 self.head(c, 12.0, top, z, if big { 12.5 } else { 12.0 }, w - 50.0);
                 let lines: &[(f32, f32)] = if big { &[(12.0, 18.0), (11.5, 18.0), (11.5, 16.0)] } else { &[(11.5, 17.0), (11.5, 15.0)] };
                 let (ys, rest) = flow(h - if big { 14.0 } else { 11.0 }, lines, level, 6.5);
-                let wide = c.text(12.0, ys[0], &q.money_alone, alone);
-                self.days(c, w - 12.0, ys[0], w - 28.0 - wide);
+                self.last_row(c, 12.0, w - 12.0, ys[0]);
                 if big {
                     self.chips(c, 12.0, ys[1]);
                 }
@@ -258,7 +263,8 @@ impl Face<'_> {
         let top = self.head_y(16.0, 22.0);
         self.head(c, side, top, 22.0, 13.5, if iphone { 170.0 } else { 120.0 });
         self.money(c, w - side, 27.0, 17.0);
-        let (rows, others) = q.all_rows();
+        let (rows, mut others) = q.all_rows();
+        others.extend(q.fee_rows(rows.len() + others.len()));
         let count = rows.len() + others.len();
         let pitch = if count < 5 {
             21.0

@@ -53,7 +53,7 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, style: Style, size: Size) {
             poster::split_bar(c, &q.shares, (15.0, 51.0, 42.0, 5.0), WHITE, &PARTS);
         }
         (_, Style::Tank) => {
-            let money = c.text(159.0, 13.0, &q.money_alone, text(12.0, 650, WHITE).end().faint(0.9).within(96.0));
+            let money = c.text(159.0, 13.0, q.alone(), text(12.0, 650, WHITE).end().faint(0.9).within(96.0));
             c.text(1.0, 13.0, &q.name, text(12.5, 700, WHITE).within(152.0 - money));
             let level = 160.0 * q.full;
             let letters = |c: &mut Pen, colour: &'static str| {
@@ -86,7 +86,7 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, style: Style, size: Size) {
             c.text(159.0, 16.0, q.unit_name, text(12.5, 700, WHITE).end());
             c.text(159.0, 33.0, &q.days_short, text(12.5, 600, WHITE).end().faint(0.85));
             poster::split_bar(c, &q.shares, (0.0, 49.0, 160.0, 5.0), WHITE, &PARTS);
-            c.text(1.0, 69.0, &q.money_alone, text(12.5, 700, WHITE));
+            c.text(1.0, 69.0, q.alone(), text(12.5, 700, WHITE));
         }
     }
 }

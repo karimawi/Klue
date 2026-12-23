@@ -4,8 +4,9 @@ use chrono::{DateTime, Utc};
 use klue_core::{
     Bundle, FetchError, format,
     model::{PaymentKind, Speed},
-    store::Account,
+    store::{Account, Lang},
 };
+use klue_report::words;
 use serde_json::{Value, json};
 
 use crate::{
@@ -67,6 +68,8 @@ fn row(view: &View, a: &Account, now: DateTime<Utc>) -> Vec<(String, Style)> {
         styled("archived", Style::Dim)
     } else if let Some(e) = &a.last_error {
         styled(format!("{} · {}", text::fetch_error_short(e), a.last_attempt.map(|t| text::ago(t, now)).unwrap_or_default()), Style::Red)
+    } else if let Some(l) = a.usage.as_ref().and_then(|u| u.landline_stopped()) {
+        styled(words::landline_brief(l, Lang::En), Style::Red)
     } else {
         styled(a.updated_at().map(|t| text::ago(t, now)).unwrap_or_default(), Style::Dim)
     };
@@ -120,6 +123,14 @@ pub async fn show(ctx: &Ctx, name: &str) -> Result<()> {
                 v.push_str(&recharge(needed, vat));
             }
             fact("Balance", v);
+        }
+        for (i, fee) in u.fees.iter().enumerate() {
+            let taxes = if vat { "" } else { " + taxes" };
+            let due = words::due(fee, now, Lang::En).map(|d| format!(", {d}")).unwrap_or_default();
+            fact(if i == 0 { "Also to pay" } else { "" }, format!("{}: {}{taxes}{due}", fee.name, text::money(fee.amount(a.line, vat))));
+        }
+        if let Some(l) = u.landline_stopped() {
+            fact("Landline", words::landline(l, vat, Lang::En));
         }
         if let Some(owed) = u.owed(vat) {
             fact("Owed", format!("{}{} (the next recharge pays it first)", text::money(owed), if vat { "" } else { " + taxes" }));
@@ -222,13 +233,17 @@ fn speeds(s: &Speed) -> String {
     out
 }
 
-/// "Recharge 107.93 EGP + taxes to renew", as the app says it.
+/// "recharge 107.93 EGP + taxes to renew", as the app says it, with a line's other payments
+/// apart: "recharge 395.00 EGP + 10.00 EGP + taxes to renew".
 fn recharge(needed: klue_core::Recharge, with_taxes: bool) -> String {
-    let amount = needed.amount(with_taxes);
-    if amount <= 0.0 {
+    if needed.amount(with_taxes) <= 0.0 {
         return "enough for the next renewal".into();
     }
-    if with_taxes { format!("recharge {} to renew, taxes included", text::money(amount)) } else { format!("recharge {} + taxes to renew", text::money(amount)) }
+    let amount = match needed.split(with_taxes) {
+        (package, Some(fees)) => format!("{} + {}", text::money(package), text::money(fees)),
+        (all, None) => text::money(all),
+    };
+    if with_taxes { format!("recharge {amount} to renew, taxes included") } else { format!("recharge {amount} + taxes to renew") }
 }
 
 pub fn every_words(e: klue_core::store::RefreshEvery) -> &'static str {
