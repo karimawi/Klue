@@ -13,6 +13,7 @@ pub mod popup;
 pub mod settings;
 pub mod smooth;
 pub mod transfer;
+pub mod widgets;
 pub mod window;
 
 use chrono::{DateTime, Utc};

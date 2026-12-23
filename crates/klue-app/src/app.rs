@@ -233,6 +233,10 @@ pub enum ModalKind {
     Group(Option<String>),
     /// Pick the lines a home group shows.
     GroupLines(String),
+    /// The widget wizard, for these lines when there are any.
+    Widget(Vec<String>),
+    /// A widget made before, for its script again.
+    WidgetAgain(Box<klue_engine::remote::SubKey>),
 }
 
 pub struct App {
@@ -271,6 +275,8 @@ pub struct App {
     /// A carrier or tab being dragged to a new place.
     pub drag: Option<Drag>,
     pub modal: Modal,
+    /// What the widget wizard had picked when it was left for Settings.
+    pub widget_draft: Option<klue_core::widget::Widget>,
     pub captcha: Option<CaptchaAsk>,
     pub update: UpdateState,
     /// Where to donate: the repository's FUNDING.yml, read from GitHub with each update check.
@@ -362,6 +368,7 @@ impl App {
             usage_pick: None,
             drag: None,
             modal: Modal::None,
+            widget_draft: None,
             captcha: None,
             update: UpdateState::Idle,
             funding: klue_core::update::parse_funding(about::FUNDING),
@@ -451,6 +458,11 @@ impl App {
             } else {
                 Subscription::none()
             },
+            if ui::widgets::waiting_for_phone(self) {
+                iced::time::every(Duration::from_secs(4)).map(|_| ui::widgets::look_again())
+            } else {
+                Subscription::none()
+            },
             if ui::settings::waiting_for_chat(self) {
                 iced::time::every(Duration::from_secs(3)).map(|_| ui::settings::wrap(ui::settings::Msg::Load))
             } else {
@@ -505,7 +517,7 @@ impl App {
                         tray.set_lang(lang);
                     }
                 }
-                Task::none()
+                ui::widgets::redraw(self)
             }
             Message::Tick => {
                 self.now = Utc::now();
@@ -747,7 +759,7 @@ impl App {
             }
             // What a sub key's computer can't change has no dialog there.
             Message::OpenModal(
-                ModalKind::Add(_) | ModalKind::Rename(_) | ModalKind::Alerts(_) | ModalKind::Archived | ModalKind::Export(_) | ModalKind::Group(_) | ModalKind::GroupLines(_),
+                ModalKind::Add(_) | ModalKind::Rename(_) | ModalKind::Alerts(_) | ModalKind::Archived | ModalKind::Export(_) | ModalKind::Group(_) | ModalKind::GroupLines(_) | ModalKind::Widget(_) | ModalKind::WidgetAgain(_),
             ) if self.shared.access().is_some() => Task::none(),
             Message::OpenModal(kind) => {
                 let first = match kind {
@@ -759,7 +771,8 @@ impl App {
                 // A group's name is picked whole, so typing replaces it.
                 let pick = matches!(kind, ModalKind::Group(_));
                 let settings = matches!(kind, ModalKind::Settings | ModalKind::SettingsAt(_));
-                self.modal = Modal::open(kind, &self.snap);
+                let draft = if matches!(kind, ModalKind::Widget(_)) { self.widget_draft.take() } else { None };
+                self.modal = Modal::open(kind, &self.snap, draft);
                 // The server's settings are read fresh each time.
                 let load = if settings { Task::done(ui::settings::wrap(ui::settings::Msg::Load)) } else { Task::none() };
                 let focus = match first {
@@ -767,7 +780,7 @@ impl App {
                     Some(id) => operation::focus(id),
                     None => Task::none(),
                 };
-                Task::batch([ui::modals::top(), focus, load])
+                Task::batch([ui::modals::top(), focus, load, ui::widgets::draw(self)])
             }
             Message::CloseModal => {
                 self.modal = Modal::None;

@@ -317,9 +317,21 @@ be made with [klue-cli](cli.md#sub-keys) too:
 docker exec klue-server klue-cli server keys add Mom --line 4470
 ```
 
+## Widgets
+
+The server draws widgets for a phone's Home Screen and Lock Screen: `GET /widget.png`, a
+picture of some lines in the style, colors and size asked for. **Settings → Widgets → Make a
+widget**, or the widget button on a line or a Home tab, walks through the choices with a live
+preview and ends with a script for the phone's app. [widgets.md](widgets.md) has the steps
+for iPhone and Android, the options, and what to do when a widget doesn't show up.
+
+Each widget has a key of its own, kept with the sub keys. It opens `/widget.png` for its own
+lines and nothing else on the server, and revoking it stops the widget at once. Widgets need
+Klue Server 0.9.
+
 ## Settings
 
-Settings gets sections down the side. The first four are always there; the server ones
+Settings gets sections down the side. The first five are always there; the server ones
 appear once a server is connected.
 
 | Section | Holds | Kept on |
@@ -327,6 +339,7 @@ appear once a server is connected.
 | General | Theme, language, time format, launch at startup, tray | This computer |
 | Alerts | Alert settings for all numbers, and which channels each kind of alert goes to | Server when connected |
 | Data | Export and import | — |
+| Widgets | Making widgets for a phone, and the ones made | Server |
 | Server | Connect, or: status, name, devices, health, storage, uptime, proxy, switch back | Server |
 | Telegram | Bot token, linked chats, and each chat's lines and what it gets | Server |
 | Email | The mail server, and destinations: each with its addresses, lines and what it gets | Server |
@@ -556,6 +569,10 @@ Everything the server sends says where it came from, with "Klue" linking to
 - A sub key is as long and random as the server's own, and is checked on every request:
   the server answers a sub key's computers with its lines only, and refuses everything else
   it asks for, whatever the app sends.
+- A widget's key gets pictures of its lines and nothing else. It may come in the link, for
+  apps that take only one; the server's own key is refused there. The phone's script can't
+  check the server's own certificate, so on a network someone else controls that key could be
+  read: see [widgets.md](widgets.md#the-servers-address).
 - The server only makes requests to carriers, and to Telegram, mail servers and webhooks the
   user set up. It never contacts klue.wkar.im or anything else.
 
@@ -568,7 +585,7 @@ All in this repository, one Cargo workspace, one version number:
 | `klue-core` | Carriers, the data model, history, alerts, export files |
 | `klue-engine` | Lines, passwords and refreshing: what `Shared` in the app did, for the app and the server alike. Changes to the data are `Op`s, applied the same way on both |
 | `klue-client` | Talking to the server: the pinned HTTPS client the app and klue-cli share |
-| `klue-report` | The images and the PDF report, drawn as SVG |
+| `klue-report` | The images, the PDF report and the widgets, drawn as SVG |
 | `klue-server` | The server: HTTPS API, sync, channels, scheduler; and its Dockerfile |
 | `klue-app` | The app, with the local engine or the server behind the same `Snapshot` |
 | `klue-cli` | Klue from a terminal ([cli.md](cli.md)): the server, the open app, or the engine itself |
@@ -594,4 +611,5 @@ offline, server settings and secrets, the proxy test, test messages, a report, h
 storage clean-up, the log (`GET /v1/logs?after=<line>`, for the console), sub keys
 (`GET` and `POST /v1/keys`, `PUT` and `DELETE /v1/keys/{id}`), and erase. A sub key may only
 use health, sync, events, the report and, when it's allowed to, refresh, each limited to its
-lines; anything else answers 403.
+lines; anything else answers 403. A widget's key may only `GET /widget.png`, which is outside
+`/v1` as it's for phones: it answers a PNG, or a line of text saying what's wrong.

@@ -228,9 +228,17 @@ pub fn view<'a>(ctx: &Ctx<'a>) -> El<'a> {
         .align_x(ctx.start());
     let mut head = vec![container(title).width(Length::Fill).align_x(ctx.start()).into()];
     if ctx.may_change() {
+        // The group's lines on the phone, in its order.
+        let mut lines: Vec<String> = Vec::new();
+        for (_, a) in &cards {
+            if !lines.contains(&a.id) {
+                lines.push(a.id.clone());
+            }
+        }
+        head.push(ctx.tool(Icon::Widgets, super::widgets::words(ctx.lang).make, Some(Message::OpenModal(ModalKind::Widget(lines))), false));
         head.push(ctx.tool(Icon::Pencil, s.edit_group, Some(Message::OpenModal(ModalKind::Group(Some(group.id.clone())))), false));
     }
-    let head = ctx.row(head).align_y(Alignment::Start);
+    let head = ctx.row(head).spacing(8).align_y(Alignment::Start);
 
     let mut cells: Vec<El<'a>> = cards.iter().enumerate().map(|(i, (c, account))| card(ctx, c, ctx.app.snap.shown(account), i, &all)).collect();
     if ctx.may_change() {

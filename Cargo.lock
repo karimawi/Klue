@@ -2919,6 +2919,7 @@ dependencies = [
  "klue-client",
  "klue-core",
  "klue-engine",
+ "klue-report",
  "mslnk",
  "notify-rust",
  "qrcode",

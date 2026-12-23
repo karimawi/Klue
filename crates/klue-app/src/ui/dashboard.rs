@@ -94,6 +94,7 @@ fn header<'a>(ctx: &Ctx<'a>, account: &'a Account, refreshing: bool) -> El<'a> {
     if ctx.may_change() {
         tools.push(ctx.tool(Icon::Pencil, s.rename, Some(Message::OpenModal(ModalKind::Rename(id.clone()))), false));
         tools.push(ctx.tool(Icon::Bell, s.alerts, Some(Message::OpenModal(ModalKind::Alerts(id.clone()))), false));
+        tools.push(ctx.tool(Icon::Widgets, super::widgets::words(ctx.lang).make, Some(Message::OpenModal(ModalKind::Widget(vec![id.clone()]))), false));
     }
     let tools = ctx.row(tools).spacing(8);
     container(ctx.row(vec![container(who).width(Length::Fill).align_x(ctx.start()).into(), tools.into()]).align_y(Alignment::End).spacing(24))

@@ -1,11 +1,12 @@
-//! Settings, in sections down the side: this computer's (General, Alerts, Data), the
-//! connection to Klue Server (Server) and, once one is connected, what the server sends
-//! (Telegram, Email, Webhooks, Reports) and who else sees its lines (Sub keys). A computer
-//! with a sub key has General and Server alone. See docs/server.md.
+//! Settings, in sections down the side: this computer's (General, Alerts, Data), phone
+//! widgets (Widgets), the connection to Klue Server (Server) and, once one is connected, what
+//! the server sends (Telegram, Email, Webhooks, Reports) and who else sees its lines (Sub
+//! keys). A computer with a sub key has General and Server alone. See docs/server.md.
 
 mod channels;
 mod connection;
 mod keys;
+mod widgets;
 pub mod words;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,6 +36,7 @@ use crate::{
     theme,
 };
 
+pub use connection::UPDATE;
 pub use words::words;
 
 /// The scrolling side of the dialog.
@@ -47,6 +49,7 @@ pub enum Section {
     General,
     Alerts,
     Data,
+    Widgets,
     Server,
     Telegram,
     Email,
@@ -56,7 +59,7 @@ pub enum Section {
 }
 
 impl Section {
-    const MINE: [Section; 4] = [Section::General, Section::Alerts, Section::Data, Section::Server];
+    const MINE: [Section; 5] = [Section::General, Section::Alerts, Section::Data, Section::Widgets, Section::Server];
     const SERVERS: [Section; 5] = [Section::Telegram, Section::Email, Section::Webhooks, Section::Reports, Section::Keys];
 
     fn icon(self) -> Icon {
@@ -64,6 +67,7 @@ impl Section {
             Section::General => Icon::Sliders,
             Section::Alerts => Icon::Bell,
             Section::Data => Icon::Swap,
+            Section::Widgets => Icon::Widgets,
             Section::Server => Icon::Server,
             Section::Telegram => Icon::Send,
             Section::Email => Icon::Mail,
@@ -73,11 +77,12 @@ impl Section {
         }
     }
 
-    fn name(self, w: &words::Words) -> &'static str {
+    fn name(self, w: &words::Words, lang: Lang) -> &'static str {
         match self {
             Section::General => w.general,
             Section::Alerts => w.alerts,
             Section::Data => w.data,
+            Section::Widgets => super::widgets::words(lang).widgets,
             Section::Server => w.server,
             Section::Telegram => w.telegram,
             Section::Email => w.email,
@@ -659,7 +664,7 @@ pub fn view<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
         let on = f.section == section;
         let color = if on { p.ac_tx } else { p.tx };
         let label = ctx
-            .row(vec![ctx.icon(section.icon(), 16.0, color), ctx.text(section.name(w), 13.5, if on { Weight::Semibold } else { Weight::Normal }, color).into()])
+            .row(vec![ctx.icon(section.icon(), 16.0, color), ctx.text(section.name(w, ctx.lang), 13.5, if on { Weight::Semibold } else { Weight::Normal }, color).into()])
             .spacing(10)
             .align_y(Alignment::Center);
         button(container(label).width(Length::Fill).align_x(ctx.start()))
@@ -692,6 +697,7 @@ pub fn view<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
         Section::General => general(ctx, connected),
         Section::Alerts => alerts(ctx, f),
         Section::Data => super::transfer::settings_section(ctx),
+        Section::Widgets => widgets::view(ctx, f),
         Section::Server => connection::view(ctx, f),
         Section::Telegram => channels::telegram(ctx, f),
         Section::Email => channels::email(ctx, f),
@@ -796,9 +802,12 @@ fn input<'a>(ctx: &Ctx<'a>, placeholder: &str, value: &str, on_input: impl Fn(St
 
 /// A command to run on the server, with Copy.
 fn command<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, cmd: &'a str) -> El<'a> {
+    command_box(ctx, cmd, f.copied.as_deref() == Some(cmd), wrap(Msg::Copy(cmd.to_string())))
+}
+
+pub(super) fn command_box<'a>(ctx: &Ctx<'a>, cmd: &'a str, copied: bool, on_copy: Message) -> El<'a> {
     let p = ctx.p;
     let w = words(ctx.lang);
-    let copied = f.copied.as_deref() == Some(cmd);
     let copy = button(
         ctx.row(vec![
             ctx.icon(if copied { Icon::Check } else { Icon::Copy }, 13.0, if copied { OK } else { p.tx }),
@@ -808,7 +817,7 @@ fn command<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, cmd: &'a str) -> El<'a> {
     )
     .padding([5, 10])
     .style(theme::outline(p, 7.0))
-    .on_press(wrap(Msg::Copy(cmd.to_string())));
+    .on_press(on_copy);
     // Commands read left to right in both languages.
     // An address longer than the line breaks where it must.
     let text = container(iced::widget::text(cmd).size(12.5).font(crate::assets::numbers(Weight::Normal)).color(p.tx).wrapping(iced::widget::text::Wrapping::WordOrGlyph))
