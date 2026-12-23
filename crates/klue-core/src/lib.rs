@@ -18,4 +18,4 @@ pub mod update;
 pub mod widget;
 
 pub use error::FetchError;
-pub use model::{Bundle, BundleKind, BundleState, Carrier, Consumption, LineType, Recharge, Unit, Usage};
+pub use model::{Bundle, BundleKind, BundleState, Carrier, Consumption, Fee, Landline, LandlineState, LineType, Recharge, Unit, Usage};

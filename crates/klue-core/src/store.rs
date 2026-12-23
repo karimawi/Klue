@@ -459,6 +459,12 @@ impl Account {
         self.usage.as_ref()?.recharge(self.line)
     }
 
+    /// Something on the line needs its owner: its last refresh failed, or its internet won't
+    /// work until its landline is back.
+    pub fn needs_attention(&self) -> bool {
+        self.last_error.is_some() || self.usage.as_ref().is_some_and(|u| u.landline_stopped().is_some())
+    }
+
     /// The alert for a bundle, or the default (on for the main quota, off otherwise).
     pub fn alert_for(&self, bundle: &Bundle, is_main: bool) -> BundleAlert {
         self.alerts.bundles.get(&bundle.key).cloned().unwrap_or_else(|| BundleAlert::default_for(bundle, is_main))
@@ -1033,6 +1039,8 @@ mod tests {
         let mut a = Account::new(Carrier::We, LineType::Landline, "0223456789".into());
         a.usage = Some(Usage {
             owner_name: None, package_name: None, package_name_ar: None, balance_egp: None, owed_egp: None, renewal_egp: None, renewal_taxed_egp: None,
+ fees: Vec::new(),
+ landline: None,
             bundles: vec![bundle("super", BundleKind::Data, Unit::Gb, 140.0, 90.0), bundle("topup", BundleKind::Addon, Unit::Mb, 5120.0, 2048.0)],
             subscribed_at: None, renews_at: None, fetched_at: Utc::now(), info: LineInfo::default(), payments: None, consumption: None,
         });
@@ -1347,6 +1355,8 @@ mod tests {
             owed_egp: None,
             renewal_egp: None,
             renewal_taxed_egp: None,
+            fees: Vec::new(),
+            landline: None,
             bundles,
             subscribed_at: None,
             renews_at: None,

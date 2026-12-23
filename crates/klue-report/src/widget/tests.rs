@@ -72,6 +72,8 @@ impl Made {
             owed_egp: None,
             renewal_egp: Some(self.price),
             renewal_taxed_egp: None,
+            fees: Vec::new(),
+            landline: None,
             bundles,
             subscribed_at: Some(start),
             renews_at: Some(now + Duration::days(self.renews) + Duration::hours(6)),

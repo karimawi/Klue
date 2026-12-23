@@ -95,6 +95,13 @@ fn report(u: &Usage) {
     if let Some(owed) = u.owed_egp {
         println!("  owed:       {} EGP", format::money(owed));
     }
+    println!("  renewal:    {}", u.renewal_egp.map(|p| format!("{} EGP without taxes", format::money(p))).unwrap_or_else(|| "—".into()));
+    for fee in &u.fees {
+        println!("  also:       {} ({}) {} EGP, due {}", fee.name, or_dash(&fee.name_ar), format::money(fee.egp), date(fee.due_at));
+    }
+    if let Some(l) = &u.landline {
+        println!("  landline:   {:?} · {} · renews {} · recharge {}", l.state, or_dash(&l.package), date(l.renews_at), l.recharge.map(|r| format!("{} EGP", format::money(r.balance))).unwrap_or_else(|| "—".into()));
+    }
     let info = &u.info;
     println!(
         "  line:       plan {} (ar: {}) · {} · status {} · number {} · since {} · valid until {}",

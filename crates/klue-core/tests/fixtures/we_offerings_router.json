@@ -1,0 +1,129 @@
+{
+ "header": {
+  "retCode": "0",
+  "validateResults": []
+ },
+ "body": {
+  "offeringList": [
+   {
+    "offerId": "460470389",
+    "offeringInstId": "201000000000001",
+    "offerEnName": "PREMIUM Router",
+    "offerArName": "راوتر PREMIUM",
+    "expiryDate": 4133894400000,
+    "primary": false,
+    "main": false,
+    "addOn": true,
+    "vas": false,
+    "price": 100000,
+    "property": [
+     {
+      "id": "C_ECARE_DISPLAY",
+      "value": "Y"
+     },
+     {
+      "id": "C_O_CPE_IFRENT",
+      "value": "1"
+     },
+     {
+      "id": "C_O_PREINSTALL_STATUS",
+      "value": "1"
+     },
+     {
+      "id": "C_O_RENTFEE_FBB",
+      "value": "114000"
+     },
+     {
+      "id": "C_O_MONTHLY_FEE",
+      "value": "100000"
+     },
+     {
+      "id": "C_O_One_Time_Quota",
+      "value": "N"
+     },
+     {
+      "id": "C_O_PREINSTALL_RENTALMOUNT",
+      "value": "11.4"
+     }
+    ],
+    "status": "4",
+    "statusCode": "4",
+    "renewable": false,
+    "remainingDaysForRenewal": 0,
+    "subscriptionDate": 1794348000000,
+    "renewalDate": 1796940000000,
+    "offerDetails": {
+     "bssOfferId": "460470389",
+     "offeringType": "R"
+    },
+    "mainOfferingId": "820050"
+   },
+   {
+    "offerId": "710007",
+    "offeringInstId": "201000000000002",
+    "offerEnName": "WE IOE ADSL Primary Prepaid",
+    "offerArName": "WE IOE ADSL Primary Prepaid",
+    "expiryDate": 4133894400000,
+    "primary": true,
+    "main": false,
+    "addOn": false,
+    "vas": false,
+    "price": 0,
+    "property": [
+     {
+      "id": "C_ECARE_DISPLAY",
+      "value": "Y"
+     },
+     {
+      "id": "C_O_MONTHLY_FEE",
+      "value": "0"
+     }
+    ],
+    "status": "2",
+    "statusCode": "2",
+    "mainOfferingId": "820050"
+   },
+   {
+    "offerId": "820050",
+    "offeringInstId": "201000000000003",
+    "offerEnName": "Super speed 1- (250GB)",
+    "offerArName": "سرعة سوبر 1 -(250 جيجابايت)",
+    "expiryDate": 4133894400000,
+    "primary": false,
+    "main": true,
+    "addOn": false,
+    "vas": false,
+    "price": 3950000,
+    "property": [
+     {
+      "id": "C_ECARE_DISPLAY",
+      "value": "Y"
+     },
+     {
+      "id": "C_O_MONTHLY_FEE",
+      "value": "3950000"
+     },
+     {
+      "id": "C_O_One_Time_Quota",
+      "value": "N"
+     },
+     {
+      "id": "C_O_DOWNLOAD_RATE_NORMAL",
+      "value": "30720"
+     }
+    ],
+    "status": "2",
+    "statusCode": "2",
+    "renewable": true,
+    "remainingDaysForRenewal": 10,
+    "subscriptionDate": 1795644000000,
+    "renewalDate": 1798236000000,
+    "offerDetails": {
+     "bssOfferId": "820050",
+     "offeringType": "M"
+    },
+    "mainOfferingId": "820050"
+   }
+  ]
+ }
+}
