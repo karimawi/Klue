@@ -12,6 +12,7 @@ use klue_engine::Op;
 use klue_core::{
     Carrier, FetchError, Unit, format,
     store::{AlertPrefs, BundleAlert, Lang, LeadUnit, RefreshEvery, Threshold, ThresholdMode},
+    widget::Widget,
 };
 
 use super::{Ctx, El, gap, hline, window::field};
@@ -42,6 +43,7 @@ pub enum Modal {
     Import(super::transfer::ImportForm),
     Group(super::home::GroupForm),
     GroupLines(super::home::LinesPicker),
+    Widget(Box<super::widgets::Wizard>),
 }
 
 pub struct ArchivedList {
@@ -70,6 +72,7 @@ pub enum Msg {
     Add(super::add::Msg),
     Transfer(super::transfer::Msg),
     Home(super::home::Msg),
+    Widget(super::widgets::Msg),
 
     RenameInput(String),
     RenameRefresh(Option<RefreshEvery>),
@@ -99,7 +102,8 @@ pub enum Msg {
 }
 
 impl Modal {
-    pub fn open(kind: ModalKind, snap: &Snapshot) -> Self {
+    /// `draft` is what the widget wizard had picked when it was left for Settings.
+    pub fn open(kind: ModalKind, snap: &Snapshot, draft: Option<Widget>) -> Self {
         match kind {
             ModalKind::Add(carrier) => Modal::Add(super::add::Wizard::new(carrier)),
             ModalKind::Rename(id) => match snap.data.account(&id) {
@@ -125,6 +129,8 @@ impl Modal {
             ModalKind::Export(ids) => Modal::Export(super::transfer::ExportForm::new(ids)),
             ModalKind::Group(id) => Modal::Group(super::home::GroupForm::new(id, &snap.data)),
             ModalKind::GroupLines(id) => Modal::GroupLines(super::home::LinesPicker::new(id, &snap.data)),
+            ModalKind::Widget(lines) => Modal::Widget(Box::new(super::widgets::Wizard::new(lines, draft, snap))),
+            ModalKind::WidgetAgain(key) => Modal::Widget(Box::new(super::widgets::Wizard::again(*key))),
             ModalKind::Settings => Modal::Settings(Box::new(super::settings::SettingsForm::new(super::settings::Section::General, snap))),
             ModalKind::SettingsAt(section) => Modal::Settings(Box::new(super::settings::SettingsForm::new(section, snap))),
         }
@@ -136,6 +142,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         Msg::Add(m) => return super::add::update(app, m),
         Msg::Transfer(m) => return super::transfer::update(app, m),
         Msg::Home(m) => return super::home::update(app, m),
+        Msg::Widget(m) => return super::widgets::update(app, m),
         Msg::Settings(m) => return super::settings::update(app, *m),
         other => other,
     };
@@ -269,6 +276,7 @@ pub fn view<'a>(ctx: &Ctx<'a>) -> Option<El<'a>> {
         Modal::Import(f) => Some(super::transfer::import_view(ctx, f)),
         Modal::Group(f) => Some(super::home::group_view(ctx, f)),
         Modal::GroupLines(f) => Some(super::home::lines_view(ctx, f)),
+        Modal::Widget(w) => Some(super::widgets::view(ctx, w)),
     }
 }
 

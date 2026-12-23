@@ -38,18 +38,23 @@ pub struct LineFacts {
     pub balance: Option<String>,
     /// "Recharge 145.65 EGP + taxes to renew", when the package's price is known.
     pub recharge: Option<String>,
+    /// What else the line pays for: "PREMIUM Router: 10.00 EGP, due 5 Dec".
+    pub fees: Vec<String>,
     /// "Calls: 187 min", where the carrier counts it.
     pub calls: Option<String>,
     /// When it was last checked, "09:42".
     pub checked: Option<String>,
-    pub failing: bool,
+    /// Its last refresh failed, or its internet won't work until its landline is back.
+    pub warn: bool,
+    /// "The internet won't work until WE Ardy is renewed".
+    pub landline: Option<String>,
     /// "Last refresh failed: No connection · 09:41".
     pub problem: Option<String>,
 }
 
-/// Beside a line below its alert, and one whose last refresh failed.
+/// Beside a line below its alert, and one that needs a look ([`LineFacts::warn`]).
 pub const LOW: &str = "🔴";
-pub const FAILED: &str = "⚠️";
+pub const WARN: &str = "⚠️";
 
 fn bundle(account: &Account, b: &Bundle, is_main: bool, lang: Lang) -> BundleFacts {
     BundleFacts {
@@ -81,7 +86,9 @@ pub fn facts(account: &Account, look: &Look) -> LineFacts {
         recharge: account.recharge().map(|n| words::recharge(n, look.vat_included, false, lang)),
         calls: usage.and_then(|u| u.consumption.as_ref()).and_then(|c| words::calls(c, lang)),
         checked: account.updated_at().map(|at| checked(at, look)),
-        failing: account.last_error.is_some(),
+        fees: usage.map(|u| u.fees.iter().map(|x| words::fee(x, account.line, look.vat_included, look.now, lang)).collect()).unwrap_or_default(),
+        warn: account.needs_attention(),
+        landline: usage.and_then(|u| u.landline_stopped()).map(|l| words::landline(l, look.vat_included, lang)),
         problem: account.last_error.as_ref().map(|e| words::refresh_failed(e, account.last_attempt, look.now, look.clock, lang)),
     }
 }

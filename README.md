@@ -35,15 +35,16 @@
 
 ## Features
 
-- **Every line at a glance.** What's left, the package and its speed, the balance and what to recharge before the package renews (before taxes, or what you'll really pay), the renewal date, the payment history and, on Vodafone, the minutes used on calls, for each of your numbers.
+- **Every line at a glance.** What's left, the package and its speed, the balance and what to recharge before the package renews (before taxes, or what you'll really pay, with a WE line's other payments such as a router's rent listed apart), the renewal date, the payment history and, on Vodafone, the minutes used on calls, for each of your numbers.
 - **Related bundles together.** Add-ons, rollovers and gifts show inside the bundle they add to, in a brighter shade on its bar, with alerts on what they add up to; or each on its own, if you prefer. Vodafone's gift units get their own bundle instead of swelling the main one.
 - **Home.** The lines you pick, from any carrier, as cards on one page, in tabs of your own. A line can have a card for each bundle you want to watch.
 - **Usage graphs and statistics.** What was left after every refresh and what you used per day or per hour, with averages and the day you'll run out. Every past cycle and month is kept, to look into day by day or hour by hour.
-- **Alerts that land.** Low-quota and renewal notifications with sound, per number or for all of them, at as many points as you like (20% and again at 10%, say), even ones that came due while Klue was closed. A line that couldn't be refreshed gets a caution sign saying why.
+- **Alerts that land.** Low-quota and renewal notifications with sound, per number or for all of them, at as many points as you like (20% and again at 10%, say), even ones that came due while Klue was closed. A line that couldn't be refreshed gets a caution sign saying why, and so does WE home internet that won't work until its landline is renewed.
 - **Arabic and English.** A fully mirrored right-to-left layout, using the carriers' own Arabic names.
 - **Light, Dark and Match.** Match dresses the app in each carrier's own colours, on a light or a dark background.
 - **Stays out of the way.** A tray quick view of every number, launch at startup, built-in updates.
 - **Klue Server.** Run Klue on your own VPS in Docker and it checks your lines around the clock, even with your computer off. It sends alerts and a daily report through a Telegram bot, email and webhooks (Discord, Slack, Google Chat, Teams, ntfy), each chat, address and webhook with the lines you give it, and keeps every computer you use Klue on in step. Set up from the app with one key; switch back any time. Sub keys show another computer some of your lines and nothing else.
+- **Widgets on your phone.** Remaining quota or usage on an iPhone or Android Home Screen, or the iPhone's Lock Screen, in two styles and four sets of colors. A wizard shows each choice as you make it and ends with a script to paste into a free app on the phone. See [docs/widgets.md](docs/widgets.md).
 - **klue-cli.** Everything from a terminal too: your lines, refreshes, statistics, alerts, settings and the server, with JSON for scripts. See [docs/cli.md](docs/cli.md).
 - **Private.** Passwords stay in your system's credential store. Klue talks to your carrier and nothing else (apart from GitHub, to check for updates and read the project's donate links). Klue Server runs on your own machine and only contacts the carriers and the channels you set up.
 
@@ -55,8 +56,6 @@
 | Vodafone | Mobile | DSL, USB |
 | Orange | Mobile, home internet (DSL) | |
 | e& | | DSL, Mobile |
-
-Also on the way: home-screen widgets for your phone, fed by Klue Server.
 
 ## Klue Server
 
@@ -71,7 +70,7 @@ docker logs klue-server
 
 The log shows the server's key. In Klue, open **Settings → Server**, give it the server's address and the key, and your lines move over (nothing is deleted from your computer). Telegram, email, webhooks and the PDF report are set up from the same Settings. The server makes its own certificate and the key pins it, so no domain or reverse proxy is needed.
 
-To share some of your lines without sharing them all, make a sub key in **Settings → Sub keys**: the computer it's pasted into sees those lines and nothing else, and refreshes them only if you let it. The image comes with [klue-cli](docs/cli.md), too: `docker exec klue-server klue-cli lines`.
+To share some of your lines without sharing them all, make a sub key in **Settings → Sub keys**: the computer it's pasted into sees those lines and nothing else, and refreshes them only if you let it. The server also draws [widgets for your phone](docs/widgets.md): **Settings → Widgets** makes the script for one. The image comes with [klue-cli](docs/cli.md), too: `docker exec klue-server klue-cli lines`.
 
 To update it, keeping its data and the way it was started (another port, a folder for the data, Docker Compose…):
 
@@ -106,6 +105,7 @@ klue-cli server keys add Mom --line mom   # a sub key that shows one line
 | ![Match theme, low quota](docs/screenshots/match-we-low-quota.png) | ![Arabic](docs/screenshots/arabic-rtl.png) |
 | ![Alerts at two points](docs/screenshots/alerts.png) | ![Add a number](docs/screenshots/add-number.png) |
 | ![Klue Server in Settings](docs/screenshots/server.png) | ![Sub keys in Settings](docs/screenshots/sub-keys.png) |
+| ![Making a widget, with its preview](docs/screenshots/widget-wizard.png) | ![Klue's widgets](docs/screenshots/widgets.png) |
 | ![Telegram in Settings](docs/screenshots/server-telegram.png) | <img src="docs/screenshots/tray-quick-view.png" alt="Tray quick view" width="240"> |
 
 ## Download

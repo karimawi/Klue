@@ -78,6 +78,11 @@ fn account_json(account: &Account, look: &Look) -> Value {
         // when the price is known.
         "recharge_needed_egp": account.recharge().map(|r| r.balance),
         "recharge_needed_with_vat_egp": account.recharge().map(|r| r.pay),
+        // What else the line pays for besides its package. The amounts above include it.
+        "other_payments": account.usage.iter().flat_map(|u| &u.fees).map(|x| json!({ "name": x.name, "egp": x.amount(account.line, false), "with_vat_egp": x.amount(account.line, true), "due_at": x.due_at })).collect::<Vec<_>>(),
+        // The landline a home internet line runs on, when WE shows it: active, ended or
+        // suspended. The internet doesn't work unless it's active.
+        "landline": account.usage.as_ref().and_then(|u| u.landline.as_ref()).map(|l| json!({ "state": l.state, "package": l.package, "renews_at": l.renews_at })),
         // Set when the last refresh failed: why, and when it was tried.
         "problem": account.last_error.as_ref().map(|e| words::problem(e, Lang::En)),
         "tried_at": account.last_error.as_ref().and(account.last_attempt),
@@ -121,11 +126,15 @@ pub fn report_content(lines: &[Account], look: &Look) -> Content {
                 Some(m) => format!("{} {} {} ({:.0}%){}", m.left, words::pick(lang, "of", "من"), m.total, m.pct, if m.low { format!(" {}", text::LOW) } else { String::new() }),
                 None => "—".into(),
             };
-            if let Some(problem) = &f.problem {
-                value.push_str(&format!("\n{} {problem}", text::FAILED));
+            for problem in f.landline.iter().chain(&f.problem) {
+                value.push_str(&format!("\n{} {problem}", text::WARN));
             }
             if let Some((_, when)) = &f.renews {
                 value.push_str(&format!("\n{} {when}", words::pick(lang, "Renews", "يتجدد")));
+            }
+            // What renewing takes, where there's more to pay than the package.
+            for says in f.recharge.iter().chain(&f.fees).filter(|_| !f.fees.is_empty()) {
+                value.push_str(&format!("\n{says}"));
             }
             (name, value)
         })
@@ -378,6 +387,10 @@ mod tests {
         assert_eq!(ntfy(&c, "lines")["topic"], "lines");
         assert_eq!(plain(&c)["event"], "quota_low");
         assert_eq!(plain(&c)["line"]["number"], account.number.as_str());
+        assert_eq!(plain(&c)["line"]["landline"]["state"], "ended");
+        let router = account_json(&data.accounts[0], &look(Lang::En));
+        assert_eq!((&router["other_payments"][0]["egp"], &router["other_payments"][0]["with_vat_egp"]), (&json!(10.0), &json!(11.4)));
+        assert_eq!((&router["recharge_needed_egp"], &router["landline"]["state"]), (&json!(155.65), &json!("active")));
 
         let report = report_content(&data.accounts, &look(Lang::Ar));
         assert_eq!(discord(&report)["embeds"][0]["fields"].as_array().unwrap().len(), data.accounts.len());

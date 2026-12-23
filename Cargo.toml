@@ -4,7 +4,7 @@ members = ["crates/klue-core", "crates/klue-engine", "crates/klue-client", "crat
 default-members = ["crates/klue-app"]
 
 [workspace.package]
-version = "0.8.1"
+version = "0.9.0"
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-only"
@@ -32,4 +32,14 @@ strip = true
 
 # Deriving an export file's key would take seconds in a debug build.
 [profile.dev.package.argon2]
+opt-level = 3
+
+# Nor would a widget's picture be instant.
+[profile.dev.package.resvg]
+opt-level = 3
+[profile.dev.package.usvg]
+opt-level = 3
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
 opt-level = 3

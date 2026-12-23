@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock};
 
 use resvg::usvg::fontdb::{Database, Family, Query, Weight};
 
-const FONTS: [&[u8]; 9] = [
+const FONTS: [&[u8]; 10] = [
     include_bytes!("../../klue-app/assets/fonts/dm-sans-latin-400.ttf"),
     include_bytes!("../../klue-app/assets/fonts/dm-sans-latin-600.ttf"),
     include_bytes!("../../klue-app/assets/fonts/dm-sans-latin-800.ttf"),
@@ -16,12 +16,16 @@ const FONTS: [&[u8]; 9] = [
     include_bytes!("../assets/fonts/google-sans-400.ttf"),
     include_bytes!("../assets/fonts/google-sans-600.ttf"),
     include_bytes!("../assets/fonts/google-sans-700.ttf"),
+    // Every weight and optical size in one, for widgets (tools/fonts/variable_for_widgets.py).
+    include_bytes!("../assets/fonts/dm-sans-variable.ttf"),
 ];
 
 /// Latin text and figures, as in the app.
 pub(crate) const DM_SANS: &str = "DM Sans";
 /// Anything with Arabic in it.
 pub(crate) const GOOGLE_SANS: &str = "Google Sans";
+/// DM Sans at any weight, for widgets.
+pub(crate) const DM_SANS_VARIABLE: &str = "DM Sans Variable";
 
 pub(crate) fn database() -> Arc<Database> {
     static DB: LazyLock<Arc<Database>> = LazyLock::new(|| {
@@ -47,13 +51,24 @@ pub(crate) fn family_for(text: &str) -> &'static str {
 
 /// How wide `text` is at `size` and `weight`, shaped as it will be drawn.
 pub(crate) fn width(text: &str, size: f32, weight: u16) -> f32 {
-    let db = database();
     let family = family_for(text);
     // Google Sans stops at 700, DM Sans goes to 800.
     let weight = if family == GOOGLE_SANS { weight.min(700) } else { weight };
+    shaped(text, family, size, weight, &[])
+}
+
+/// How wide `text` without Arabic is in DM Sans at any weight, drawn for `optical` size.
+pub(crate) fn variable_width(text: &str, size: f32, weight: u16, optical: f32) -> f32 {
+    let axis = |tag: &[u8; 4], value| rustybuzz::Variation { tag: rustybuzz::ttf_parser::Tag::from_bytes(tag), value };
+    shaped(text, DM_SANS_VARIABLE, size, 400, &[axis(b"wght", f32::from(weight)), axis(b"opsz", optical)])
+}
+
+fn shaped(text: &str, family: &str, size: f32, weight: u16, variations: &[rustybuzz::Variation]) -> f32 {
+    let db = database();
     let Some(id) = db.query(&Query { families: &[Family::Name(family)], weight: Weight(weight), ..Default::default() }) else { return 0.0 };
     db.with_face_data(id, |data, index| {
-        let face = rustybuzz::Face::from_slice(data, index)?;
+        let mut face = rustybuzz::Face::from_slice(data, index)?;
+        face.set_variations(variations);
         let mut buffer = rustybuzz::UnicodeBuffer::new();
         buffer.push_str(text);
         buffer.guess_segment_properties();

@@ -108,6 +108,8 @@ mod tests {
             owed_egp: None,
             renewal_egp: None,
             renewal_taxed_egp: None,
+            fees: Vec::new(),
+            landline: None,
             bundles: vec![Bundle {
                 key: "mobile-data".into(),
                 kind: BundleKind::Data,

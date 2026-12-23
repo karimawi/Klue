@@ -10,6 +10,9 @@
 //! for reading it. A sign-in is kept for [`KEEP_FOR`], so reading the other lines, or lines
 //! refreshed around the same time, doesn't sign in and solve a captcha again.
 //!
+//! Home internet runs on a landline and stops with it. When the account can see that landline
+//! (WE Ardy on the same number), reading the internet checks it too.
+//!
 //! WE's edge drops clients that don't look like a browser, hence Chrome's TLS fingerprint.
 //! The web app on my.te.eg signs its requests; api-my.te.eg still takes unsigned ones.
 
@@ -29,7 +32,7 @@ use wreq::header::{ACCEPT, ACCEPT_LANGUAGE, HeaderMap, HeaderName, HeaderValue, 
 use super::FetchContext;
 use crate::{
     Bundle, BundleKind, BundleState, FetchError, LineType, Unit, Usage,
-    model::{LineInfo, Payment, PaymentKind, Speed, order_bundles},
+    model::{Fee, Landline, LandlineState, LineInfo, Payment, PaymentKind, Speed, order_bundles},
     captcha::{clean_code, decode_data_uri},
     format::{self, tidy_name},
     http,
@@ -80,6 +83,14 @@ pub struct Authenticated {
     pub owner_name: Option<String>,
     payment: Option<PaymentKind>,
     status: Option<String>,
+}
+
+/// Another line on the account, after switching to it.
+struct Switched {
+    headers: HeaderMap,
+    subscriber: Value,
+    subscriber_id: String,
+    account_id: Option<String>,
 }
 
 /// One sign-in, with its own cookie jar.
@@ -214,7 +225,7 @@ impl WeSession {
             return Err(carrier_error(&units, "quota"));
         }
         let mut usage = build_usage(&units, Some(&package), balance_egp, auth.owner_name.clone())?;
-        usage.renewal_egp = renewal_price(&offers);
+        set_prices(&mut usage, LineType::Landline, &offers);
 
         // Optional extras.
         let (plan, since) = self.subscriber_plan(&headers, &auth.subscriber_id, ctx).await.unwrap_or_default();
@@ -286,34 +297,68 @@ impl WeSession {
         Ok(parse_associated_lines(&v))
     }
 
-    /// Switches to `line` and reads it. The switch answers with a token for that line; the
-    /// sign-in's own token stays for switching and listing lines.
-    async fn read_switched(&self, auth: &Authenticated, line: &AssociatedLine, ctx: &FetchContext<'_>) -> Result<Usage, FetchError> {
+    /// Switches to `line`. The answer has a token for that line; the sign-in's own token stays
+    /// for switching and listing lines.
+    async fn switch_to(&self, auth: &Authenticated, line: &AssociatedLine, ctx: &FetchContext<'_>) -> Result<Switched, FetchError> {
         let headers = api_headers(Some(&auth.csrf_token), auth.utoken.as_deref());
         let body = json!({ "subsId": auth.subscriber_id, "servNumber": line.serv_number, "channel": "702" });
-        let v = self.post(&headers, "v1/account/switchAccount", body, "WE switch").await?;
+        let mut v = self.post(&headers, "v1/account/switchAccount", body, "WE switch").await?;
         ctx.dump("we-switch", &v);
         if !ret_ok(&v) {
             return Err(carrier_error(&v, "switch"));
         }
-        let switched = &v["body"];
+        let switched = &mut v["body"];
         let token = j::text(&switched["token"]).ok_or_else(|| missing("switchAccount body.token"))?;
-        let subscriber = &switched["subscriber"];
-        let subscriber_id = j::text(&subscriber["subscriberId"]).unwrap_or_else(|| line.subscriber_id.clone());
-        let headers = api_headers(Some(&token), None);
-        let balance_egp = match j::text(&switched["account"]["acctId"]) {
-            Some(account_id) => self.balance(&headers, &account_id, ctx).await,
-            None => None,
-        };
+        let subscriber = switched["subscriber"].take();
+        Ok(Switched {
+            headers: api_headers(Some(&token), None),
+            subscriber_id: j::text(&subscriber["subscriberId"]).unwrap_or_else(|| line.subscriber_id.clone()),
+            account_id: j::text(&switched["account"]["acctId"]),
+            subscriber,
+        })
+    }
 
+    /// What a line that was switched to is subscribed to.
+    async fn offerings(&self, headers: &HeaderMap, line: &AssociatedLine, ctx: &FetchContext<'_>) -> Result<Value, FetchError> {
         let service = match line.line {
             LineType::Voice => "FV",
             LineType::Mobile => "mobile",
             LineType::Landline => "FBB",
         };
         let body = json!({ "msisdn": line.serv_number, "numberServiceType": service, "groupId": "" });
-        let offers = self.post(&headers, "cz/v1/auth/getSubscribedOfferings", body, "WE offerings").await?;
+        let offers = self.post(headers, "cz/v1/auth/getSubscribedOfferings", body, "WE offerings").await?;
         ctx.dump("we-offerings", &offers);
+        Ok(offers)
+    }
+
+    /// Whether the landline at `line` works, and what it takes to bring it back when it doesn't.
+    async fn read_landline(&self, auth: &Authenticated, line: &AssociatedLine, ctx: &FetchContext<'_>) -> Result<Landline, FetchError> {
+        let switched = self.switch_to(auth, line, ctx).await?;
+        let offers = self.offerings(&switched.headers, line, ctx).await?;
+        if !ret_ok(&offers) {
+            return Err(carrier_error(&offers, "offerings"));
+        }
+        let mut landline = parse_landline(&switched.subscriber, &offers, Utc::now());
+        if landline.state == LandlineState::Ended {
+            let balance = match &switched.account_id {
+                Some(account_id) => self.balance(&switched.headers, account_id, ctx).await,
+                None => None,
+            };
+            let mut usage = line_usage(line.line, &Value::Null, None, balance, None);
+            set_prices(&mut usage, line.line, &offers);
+            landline.recharge = usage.recharge(line.line);
+        }
+        Ok(landline)
+    }
+
+    /// Switches to `line` and reads it.
+    async fn read_switched(&self, auth: &Authenticated, line: &AssociatedLine, ctx: &FetchContext<'_>) -> Result<Usage, FetchError> {
+        let Switched { headers, subscriber, subscriber_id, account_id } = self.switch_to(auth, line, ctx).await?;
+        let balance_egp = match &account_id {
+            Some(account_id) => self.balance(&headers, account_id, ctx).await,
+            None => None,
+        };
+        let offers = self.offerings(&headers, line, ctx).await?;
         let main = if ret_ok(&offers) { main_offering(&offers) } else { None };
 
         let mut body = json!({ "subscriberId": subscriber_id, "needQueryPoint": true });
@@ -327,8 +372,7 @@ impl WeSession {
         }
         let mut usage = line_usage(line.line, &units, main.as_ref(), balance_egp, auth.owner_name.clone());
         if ret_ok(&offers) {
-            usage.renewal_egp = renewal_price(&offers);
-            usage.renewal_taxed_egp = if line.line == LineType::Voice { ardy_taxed_price(&offers) } else { None };
+            set_prices(&mut usage, line.line, &offers);
         }
 
         let (product, since) = self.subscriber_plan(&headers, &subscriber_id, ctx).await.unwrap_or_default();
@@ -341,7 +385,7 @@ impl WeSession {
             plan,
             plan_ar,
             speed: None,
-            payment: payment_kind(subscriber),
+            payment: payment_kind(&subscriber),
             status: (j::text(&subscriber["status"]).as_deref() == Some("2")).then(|| "Active".to_string()),
             number: Some(line.number.clone()),
             since,
@@ -544,7 +588,23 @@ impl Kept {
         if self.away.swap(false, Ordering::Relaxed) {
             self.session.switch_back(&self.auth, ctx).await;
         }
-        self.session.read_usage(&self.auth, ctx).await
+        let mut usage = self.session.read_usage(&self.auth, ctx).await?;
+        usage.landline = self.landline(ctx).await;
+        Ok(usage)
+    }
+
+    /// The landline the home internet runs on, when this account can see it.
+    async fn landline(&self, ctx: &FetchContext<'_>) -> Option<Landline> {
+        let read = async {
+            let lines = self.session.associated_lines(&self.auth, ctx).await?;
+            let Some(line) = under_the_internet(&lines, &self.session.number) else { return Ok(None) };
+            self.away.store(true, Ordering::Relaxed);
+            self.session.read_landline(&self.auth, line, ctx).await.map(Some)
+        };
+        read.await.unwrap_or_else(|e: FetchError| {
+            tracing::info!("WE: couldn't check the internet's landline: {e}");
+            None
+        })
     }
 }
 
@@ -571,6 +631,11 @@ pub(crate) fn parse_associated_lines(v: &Value) -> Vec<AssociatedLine> {
             Some(AssociatedLine { subscriber_id: j::text(&l["subscriberId"])?, serv_number, line, number })
         })
         .collect()
+}
+
+/// The landline that the home internet at `number` runs on: the one on the same number.
+fn under_the_internet<'a>(lines: &'a [AssociatedLine], number: &str) -> Option<&'a AssociatedLine> {
+    lines.iter().find(|l| l.line == LineType::Voice && l.number == number)
 }
 
 /// What a `servNumber` is: `FBB` and a landline for home internet, 10 digits from 1 for a
@@ -747,42 +812,110 @@ pub(crate) fn main_offering(v: &Value) -> Option<MainOffering> {
     })
 }
 
-/// What renews each cycle, and its price: the package, unless WE says it doesn't renew (a
-/// postpaid landline), and add-ons that renew with it (a mobile line's bundle), not one-time
-/// top-ups. Prices are in ten-thousandths of a pound, like balances.
-fn renewing(v: &Value) -> impl Iterator<Item = (&Value, f64)> {
-    let one_time = |o: &Value| {
-        o["property"].as_array().is_some_and(|ps| ps.iter().any(|p| j::text(&p["id"]).as_deref() == Some("C_O_One_Time_Quota") && j::text(&p["value"]).as_deref() == Some("Y")))
-    };
-    v["body"]["offeringList"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(move |o| (j::truthy(&o["main"]) || j::truthy(&o["addOn"])) && o["renewable"].as_bool() != Some(false) && !one_time(o))
-        .filter_map(|o| Some((o, j::num(&o["price"])?)))
-        .filter(|(_, p)| *p > 0.0)
+fn offerings(v: &Value) -> impl Iterator<Item = &Value> {
+    v["body"]["offeringList"].as_array().into_iter().flatten()
 }
 
-/// What renewing costs, without taxes.
+/// Prices are in ten-thousandths of a pound, like balances.
+fn offering_price(offering: &Value) -> Option<f64> {
+    j::num(&offering["price"]).filter(|p| *p > 0.0).map(egp)
+}
+
+/// Stopped until the balance covers it.
+fn is_stopped(offering: &Value) -> bool {
+    j::text(&offering["status"]).as_deref() == Some("4")
+}
+
+/// Type "R": taken again each cycle.
+fn is_recurring(offering: &Value) -> bool {
+    j::text(&offering["offerDetails"]["offeringType"]).as_deref() == Some("R")
+}
+
+/// What renews each cycle: the package, unless WE says it doesn't renew (a postpaid
+/// landline), and add-ons that renew with it, not one-time top-ups. What has stopped isn't
+/// "renewable" either, but it's what the next recharge pays for.
+fn renews(offering: &Value) -> bool {
+    let main = j::truthy(&offering["main"]);
+    let one_time = offering["property"].as_array().is_some_and(|ps| ps.iter().any(|p| j::text(&p["id"]).as_deref() == Some("C_O_One_Time_Quota") && j::text(&p["value"]).as_deref() == Some("Y")));
+    let waiting = is_stopped(offering) && (main || is_recurring(offering));
+    (main || j::truthy(&offering["addOn"])) && (offering["renewable"].as_bool() != Some(false) || waiting) && !one_time
+}
+
+/// The package and its price: the main offering, or when that's free, like a mobile line's
+/// tariff, the add-on that costs the most.
+fn package(v: &Value) -> Option<(&Value, f64)> {
+    let priced = || offerings(v).filter(|o| renews(o)).filter_map(|o| Some((o, offering_price(o)?)));
+    priced().find(|(o, _)| j::truthy(&o["main"])).or_else(|| priced().max_by(|a, b| a.1.total_cmp(&b.1)))
+}
+
+/// What renewing the package costs, without taxes.
 pub(crate) fn renewal_price(v: &Value) -> Option<f64> {
-    let total: f64 = renewing(v).map(|(_, p)| p).sum();
-    (total > 0.0).then(|| egp(total))
+    package(v).map(|(_, price)| price)
+}
+
+/// What the line pays besides its package. WE's "Required balance" adds the add-ons of type
+/// "R" (recurring) to the package, a router's rent or installment among them, and even one it
+/// says isn't renewable or that's stopped until the balance covers it.
+pub(crate) fn other_payments(v: &Value) -> Vec<Fee> {
+    let Some((package, _)) = package(v) else { return Vec::new() };
+    offerings(v)
+        .filter(|o| !std::ptr::eq(*o, package) && !j::truthy(&o["main"]) && !j::truthy(&o["primary"]))
+        .filter(|o| renews(o) || is_recurring(o))
+        .filter_map(|o| {
+            let label = |keys: &[&str]| shallow_text(o, keys).map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "));
+            Some(Fee {
+                name: label(&["offerEnName", "offeringName", "offerArName"]).unwrap_or_else(|| "Add-on".into()),
+                name_ar: label(&["offerArName"]).and_then(|n| format::arabic(&n)),
+                egp: offering_price(o)?,
+                due_at: j::epoch_ms(&o["renewalDate"]),
+            })
+        })
+        .collect()
 }
 
 /// What renewing a landline's calls costs with taxes. Minutes to mobiles have a table tax as
 /// well as the VAT, so WE lists Ardy 40 at 45.60, Ardy 50 at 57.50 and Ardy 80 at 94.40.
 fn ardy_taxed_price(v: &Value) -> Option<f64> {
-    let rate = |o: &Value| {
-        let name = shallow_text(o, &["offerEnName", "offeringName"]).unwrap_or_default().to_lowercase();
-        let plan = name.split("ardy").nth(1).and_then(|rest| rest.split_whitespace().next()).unwrap_or_default().to_string();
-        match plan.as_str() {
-            "50" => 1.15,
-            "80" => 1.18,
-            _ => 1.0 + format::VAT,
-        }
+    let (offering, price) = package(v)?;
+    let name = shallow_text(offering, &["offerEnName", "offeringName"]).unwrap_or_default().to_lowercase();
+    let rate = match name.split("ardy").nth(1).and_then(|rest| rest.split_whitespace().next()) {
+        Some("50") => 1.15,
+        Some("80") => 1.18,
+        _ => 1.0 + format::VAT,
     };
-    let total: f64 = renewing(v).map(|(o, p)| p * rate(o)).sum();
-    (total > 0.0).then(|| egp(total))
+    Some((price * rate * 100.0).round() / 100.0)
+}
+
+/// The prices in `offers`, on the usage of a `line`.
+fn set_prices(usage: &mut Usage, line: LineType, offers: &Value) {
+    usage.renewal_egp = renewal_price(offers);
+    usage.renewal_taxed_egp = if line == LineType::Voice { ardy_taxed_price(offers) } else { None };
+    usage.fees = other_payments(offers);
+}
+
+/// The landline under a home internet line, from the line itself and what it's subscribed to.
+/// WE's page calls a line with `status` 3 "Receiving Calls Only" and 4 "Suspended". The first
+/// is also a service it sells, and only the second takes the internet down, so 3 counts only
+/// on a prepaid line with nothing left to run on. A package with 4 has stopped.
+fn parse_landline(subscriber: &Value, offers: &Value, now: chrono::DateTime<Utc>) -> Landline {
+    let main = offerings(offers).find(|o| j::truthy(&o["main"]));
+    let renews_at = main.and_then(|o| j::epoch_ms(&o["renewalDate"]));
+    let status = j::text(&subscriber["status"]);
+    let suspended = status.as_deref() == Some("4");
+    let postpaid = payment_kind(subscriber) == Some(PaymentKind::Postpaid);
+    let package_stopped = main.is_some_and(is_stopped);
+    // Renewed at midnight, but not always on the dot.
+    let overdue = main.is_some_and(renews) && renews_at.is_some_and(|at| at + chrono::Duration::days(1) < now);
+    let nothing_left = main.is_none() && matches!(status.as_deref(), Some("3" | "4"));
+    let state = if !postpaid && (package_stopped || overdue || nothing_left) {
+        LandlineState::Ended
+    } else if suspended {
+        LandlineState::Suspended
+    } else {
+        LandlineState::Active
+    };
+    let name = |keys: &[&str]| main.and_then(|o| shallow_text(o, keys));
+    Landline { state, package: name(&["offerEnName", "offeringName", "offerArName"]), package_ar: name(&["offerArName"]).and_then(|n| format::arabic(&n)), renews_at, recharge: None }
 }
 
 /// Speeds in kbit/s: `C_O_DOWNLOAD_RATE_NORMAL` (30720 = 30 Mbit/s), `C_O_UPLOAD_RATE_NORMAL`
@@ -954,6 +1087,8 @@ pub(crate) fn line_usage(line: LineType, units: &Value, main: Option<&MainOfferi
         owed_egp: None,
         renewal_egp: None,
         renewal_taxed_egp: None,
+        fees: Vec::new(),
+        landline: None,
         subscribed_at: first.and_then(|b| b.starts_at).or_else(|| main.and_then(|m| m.subscribed_at)),
         renews_at: first.and_then(|b| b.expires_at).or_else(|| main.and_then(|m| m.renews_at)),
         bundles,
@@ -988,6 +1123,8 @@ pub(crate) fn build_usage(
         owed_egp: None,
         renewal_egp: None,
         renewal_taxed_egp: None,
+        fees: Vec::new(),
+        landline: None,
         subscribed_at: quota.and_then(|q| q.starts_at).or(offering.subscribed_at).or(first.starts_at),
         renews_at: quota.and_then(|q| q.expires_at).or(offering.renews_at).or(first.expires_at),
         bundles,
@@ -1027,6 +1164,82 @@ mod tests {
             o["renewable"] = Value::Bool(false);
         }
         assert_eq!(renewal_price(&postpaid), None);
+    }
+
+    #[test]
+    fn a_router_is_paid_besides_the_package() {
+        // WE's "Required balance" for this line is 405: the package at 395 and the router at 10.
+        // The router wasn't covered on its day, so it's stopped and "not renewable".
+        let offers = fixture("we_offerings_router.json");
+        assert_eq!(renewal_price(&offers), Some(395.0));
+        let fees = other_payments(&offers);
+        assert_eq!(fees.len(), 1);
+        assert_eq!((fees[0].name.as_str(), fees[0].name_ar.as_deref(), fees[0].egp), ("PREMIUM Router", Some("راوتر PREMIUM"), 10.0));
+        assert_eq!(fees[0].due_at.unwrap().to_rfc3339(), "2026-12-10T22:00:00+00:00");
+
+        let mut usage = line_usage(LineType::Landline, &Value::Null, None, Some(5.0), None);
+        set_prices(&mut usage, LineType::Landline, &offers);
+        assert_eq!(usage.recharge(LineType::Landline).unwrap().split(false), (390.0, Some(10.0)));
+
+        // Lines with nothing else to pay: the top-up was bought once, and a landline's extras
+        // are free.
+        for lone in ["we_offerings.json", "we_offerings_ardy.json", "we_offerings_mobile.json"] {
+            assert_eq!(other_payments(&fixture(lone)), [], "{lone}");
+        }
+    }
+
+    #[test]
+    fn a_mobile_line_with_two_bundles_pays_for_one_and_the_other() {
+        let mut offers = fixture("we_offerings_mobile.json");
+        let list = offers["body"]["offeringList"].as_array_mut().unwrap();
+        let mut second = list.iter().find(|o| o["addOn"] == true).unwrap().clone();
+        second["offerEnName"] = json!("Social 5");
+        second["price"] = json!(50000);
+        list.insert(0, second);
+        assert_eq!(renewal_price(&offers), Some(29.0));
+        let fees = other_payments(&offers);
+        assert_eq!(fees.iter().map(|f| (f.name.as_str(), f.egp)).collect::<Vec<_>>(), [("Social 5", 5.0)]);
+    }
+
+    #[test]
+    fn the_landline_under_the_internet_is_the_one_on_its_number() {
+        let lines = parse_associated_lines(&fixture("we_lines.json"));
+        let internet = lines.iter().find(|l| l.line == LineType::Landline).unwrap();
+        let landline = under_the_internet(&lines, &internet.number).unwrap();
+        assert_eq!((landline.line, &landline.number), (LineType::Voice, &internet.number));
+        assert_eq!(under_the_internet(&lines, "0233333333"), None);
+        // An account that sees only its own internet.
+        assert_eq!(under_the_internet(std::slice::from_ref(internet), &internet.number), None);
+    }
+
+    #[test]
+    fn a_landline_that_needs_renewing_is_told_from_one_that_works() {
+        let now = "2026-11-24T10:00:00Z".parse().unwrap();
+        let offers = fixture("we_offerings_ardy.json");
+        let state = |status: &str, offers: &Value, now| parse_landline(&json!({ "status": status, "paymentType": "0" }), offers, now).state;
+        let working = parse_landline(&json!({ "status": "2", "paymentType": "0" }), &offers, now);
+        assert_eq!((working.state, working.package.as_deref()), (LandlineState::Active, Some("WE Ardy 40 - Quarterly")));
+        assert_eq!(working.renews_at.unwrap().to_rfc3339(), "2026-12-09T22:00:00+00:00");
+
+        // Its package stopped, and WE says it isn't renewable any more. What it takes is still known.
+        let mut stopped = offers.clone();
+        let main = stopped["body"]["offeringList"].as_array_mut().unwrap().iter_mut().find(|o| o["main"] == true).unwrap();
+        main["status"] = json!("4");
+        main["renewable"] = json!(false);
+        assert_eq!(state("2", &stopped, now), LandlineState::Ended);
+        assert_eq!(state("3", &stopped, now), LandlineState::Ended);
+        assert_eq!((renewal_price(&stopped), ardy_taxed_price(&stopped)), (Some(120.0), Some(136.8)));
+        // Its day passed: a few hours are WE being late, two days aren't.
+        assert_eq!(state("2", &offers, "2026-12-10T03:00:00Z".parse().unwrap()), LandlineState::Active);
+        assert_eq!(state("2", &offers, "2026-12-11T23:00:00Z".parse().unwrap()), LandlineState::Ended);
+        // Receiving calls only doesn't stop the internet while the package runs. Suspended does.
+        assert_eq!(state("3", &offers, now), LandlineState::Active);
+        assert_eq!(state("4", &offers, now), LandlineState::Suspended);
+        let none = json!({ "body": { "offeringList": [] } });
+        assert_eq!((state("4", &none, now), state("3", &none, now), state("2", &none, now)), (LandlineState::Ended, LandlineState::Ended, LandlineState::Active));
+        // A postpaid one has a bill to pay, not a package to renew.
+        let postpaid = |status: &str, offers: &Value| parse_landline(&json!({ "status": status, "paymentType": "1" }), offers, now).state;
+        assert_eq!((postpaid("4", &stopped), postpaid("3", &offers)), (LandlineState::Suspended, LandlineState::Active));
     }
 
     #[test]

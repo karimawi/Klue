@@ -48,7 +48,6 @@ enum Step {
     Finish,
 }
 
-const STEPS: [Step; 4] = [Step::Carrier, Step::Line, Step::SignIn, Step::Finish];
 /// The steps' least height, so the dialog doesn't jump from one to the next.
 const STEP_HEIGHT: f32 = 300.0;
 
@@ -287,23 +286,23 @@ pub fn view<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
         Step::Carrier => s.new_number.to_string(),
         _ => format!("{} · {}", s.new_number, i18n::carrier_name(w.carrier, ctx.lang)),
     };
-    let body = column![stepper(ctx, w.step), super::min_height::min_height(STEP_HEIGHT, body)].spacing(22);
+    let body = column![stepper(ctx, ctx.s.wizard_steps, w.step as usize), super::min_height::min_height(STEP_HEIGHT, body)].spacing(22);
     dialog(ctx, 580.0, kicker, title, Some(Message::CloseModal), body.into(), foot)
 }
 
 /// Numbered steps joined by lines; the ones done get a tick.
-fn stepper<'a>(ctx: &Ctx<'a>, at: Step) -> El<'a> {
+pub(super) fn stepper<'a>(ctx: &Ctx<'a>, names: [&'static str; 4], at: usize) -> El<'a> {
     let p = ctx.p;
     let mut items: Vec<El<'a>> = Vec::new();
-    for (i, (step, name)) in STEPS.into_iter().zip(ctx.s.wizard_steps).enumerate() {
-        if i > 0 {
+    for (step, name) in names.into_iter().enumerate() {
+        if step > 0 {
             items.push(container(super::hline(if step <= at { p.ac } else { p.dv }, 2.0)).width(Length::Fill).padding([0, 10]).into());
         }
         let reached = step <= at;
         let mark: El<'a> = if step < at {
             ctx.icon(Icon::Check, 12.0, p.on)
         } else {
-            ctx.num((i + 1).to_string(), 12.0, Weight::ExtraBold, if reached { p.on } else { p.mu }).into()
+            ctx.num((step + 1).to_string(), 12.0, Weight::ExtraBold, if reached { p.on } else { p.mu }).into()
         };
         let dot = container(mark).center(24).style(move |_| {
             let mut st = theme::fill(if reached { p.ac } else { Color::TRANSPARENT }, 12.0);

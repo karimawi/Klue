@@ -24,6 +24,8 @@ ocr-dynamic = ["klue-core/ocr-dynamic"]
 klue-core.workspace = true
 klue-engine.workspace = true
 klue-client.workspace = true
+# The widget wizard draws its preview itself.
+klue-report = { path = "../klue-report" }
 
 auto-launch = "0.6"
 base64 = "0.22"

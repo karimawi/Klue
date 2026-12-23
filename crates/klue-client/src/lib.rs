@@ -16,7 +16,7 @@ use klue_engine::{
     Op,
     remote::{
         APP_VERSION, AddRequest, Added, CaptchaAnswer, Cleaned, Copied, Copy, DEVICE_ID, DEVICE_NAME, Event, Failure, Health, LogPage, OthersRequest, PORT, ProxySettings, ProxyTest, Reading, RefreshRequest, ReportPeriod,
-        SecretUpdate, Sent, ServerSettings, SubKey, SubKeyRequest, Sync, TelegramLink, VerifyRequest,
+        SecretUpdate, Sent, ServerSettings, SubKey, SubKeyRequest, Sync, TelegramLink, VerifyRequest, WIDGET_PATH,
     },
 };
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
@@ -394,6 +394,44 @@ impl Client {
                 }
             }
         }))
+    }
+}
+
+/// How a server answers a phone's widget at an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answers {
+    /// With the certificate it made itself, which the script has to be told to accept.
+    ItsOwn,
+    /// With one any phone trusts: there's a domain and a reverse proxy in front.
+    Trusted,
+}
+
+/// Asks for a widget at `base` (`https://…`), as a phone would but without a key: a server
+/// that draws them refuses, which says enough.
+pub async fn widget_answers(base: &str, fingerprint: &str) -> Result<Answers, Error> {
+    use rustls_platform_verifier::BuilderVerifierExt as _;
+
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = || rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions();
+    let ask = async |tls: rustls::ClientConfig| {
+        let http = reqwest::Client::builder().tls_backend_preconfigured(tls).connect_timeout(Duration::from_secs(8)).timeout(Duration::from_secs(12)).build()?;
+        http.get(format!("{base}{WIDGET_PATH}")).send().await.map(|r| r.status())
+    };
+    let refused = |status: StatusCode, answers| match status {
+        StatusCode::UNAUTHORIZED => Ok(answers),
+        other => Err(Error::Server(format!("{other}"))),
+    };
+    if let Ok(tls) = config().and_then(|c| c.with_platform_verifier())
+        && let Ok(status) = ask(tls.with_no_client_auth()).await
+    {
+        return refused(status, Answers::Trusted);
+    }
+    let pinned = Arc::new(Pinned { fingerprint: fingerprint.to_string(), seen: Mutex::new(None), algorithms: provider.signature_verification_algorithms });
+    let tls = config().map_err(|e| Error::Server(e.to_string()))?.dangerous().with_custom_certificate_verifier(pinned.clone()).with_no_client_auth();
+    match ask(tls).await {
+        Ok(status) => refused(status, Answers::ItsOwn),
+        Err(_) if pinned.seen.lock().is_ok_and(|s| s.as_ref().is_some_and(|s| s != fingerprint)) => Err(Error::WrongServer),
+        Err(e) => Err(here_or_there(Error::Unreachable(e.to_string())).await),
     }
 }
 

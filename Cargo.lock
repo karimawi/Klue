@@ -2907,7 +2907,7 @@ dependencies = [
 
 [[package]]
 name = "klue-app"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "auto-launch",
  "base64 0.22.1",
@@ -2919,6 +2919,7 @@ dependencies = [
  "klue-client",
  "klue-core",
  "klue-engine",
+ "klue-report",
  "mslnk",
  "notify-rust",
  "qrcode",
@@ -2938,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "klue-cli"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2961,7 +2962,7 @@ dependencies = [
 
 [[package]]
 name = "klue-client"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -2970,6 +2971,7 @@ dependencies = [
  "klue-engine",
  "reqwest",
  "rustls",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2980,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "klue-core"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -3010,7 +3012,7 @@ dependencies = [
 
 [[package]]
 name = "klue-engine"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "chrono",
  "klue-core",
@@ -3024,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "klue-report"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3039,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "klue-server"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "axum",
  "axum-server",

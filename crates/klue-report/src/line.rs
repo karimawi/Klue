@@ -19,7 +19,7 @@ pub(crate) fn header(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, l
     svg.tile(x, y, 52.0, account.carrier);
     let tx = x + 52.0 + 14.0;
     let name = font(23.0, 800, INK);
-    let failing = account.last_error.is_some();
+    let failing = account.needs_attention();
     let title = svg.fit(&account.display_name(), name, w - (tx - x) - 120.0 - if failing { 30.0 } else { 0.0 });
     svg.text(tx, y + 24.0, &title, name, Align::Start);
     if failing {
@@ -53,16 +53,56 @@ pub(crate) fn header(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, l
     60.0
 }
 
-/// What went wrong the last time the line was checked, in a tinted strip. Returns its
-/// height, 0 when nothing did.
+/// What went wrong the last time the line was checked, and a landline that has to be renewed
+/// for the internet to work, each in a tinted strip. Returns their height, 0 when there are
+/// none.
 pub(crate) fn notice(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, look: &Look) -> f32 {
-    let Some(error) = &account.last_error else { return 0.0 };
-    let h = 40.0;
-    svg.frame(area(x, y, w, h), 12.0, DANGER_TINT, "none", 0.0);
-    svg.caution(x + 14.0, y + 11.0, 18.0);
-    let f = font(13.0, 600, DANGER);
-    let text = svg.fit(&words::refresh_failed(error, account.last_attempt, look.now, look.clock, look.lang), f, w - 60.0);
-    svg.text(x + 42.0, y + 25.0, &text, f, Align::Start);
+    let (h, gap) = (40.0, 8.0);
+    let landline = account.usage.as_ref().and_then(|u| u.landline_stopped()).map(|l| words::landline(l, look.vat_included, look.lang));
+    let failed = account.last_error.as_ref().map(|e| words::refresh_failed(e, account.last_attempt, look.now, look.clock, look.lang));
+    let mut at = y;
+    for says in landline.into_iter().chain(failed) {
+        svg.frame(area(x, at, w, h), 12.0, DANGER_TINT, "none", 0.0);
+        svg.caution(x + 14.0, at + 11.0, 18.0);
+        // Smaller before it's cut short.
+        let f = [13.0, 12.0, 11.0].into_iter().map(|size| font(size, 600, DANGER)).find(|f| svg.width(&says, *f) <= w - 60.0).unwrap_or(font(11.0, 600, DANGER));
+        svg.text(x + 42.0, at + 25.0, &svg.fit(&says, f, w - 60.0), f, Align::Start);
+        at += h + gap;
+    }
+    (at - y - gap).max(0.0)
+}
+
+/// What the line pays for besides its package, and when. Returns the height, 0 when there's
+/// nothing.
+pub(crate) fn fees(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, look: &Look) -> f32 {
+    let lang = look.lang;
+    let fees = account.usage.as_ref().map(|u| u.fees.as_slice()).unwrap_or_default();
+    if fees.is_empty() {
+        return 0.0;
+    }
+    let row = 34.0;
+    let h = 46.0 + row * fees.len() as f32 + 6.0;
+    svg.frame(area(x, y, w, h), 18.0, CARD, HAIRLINE, 1.5);
+    let pad = 22.0;
+    let label = words::other_payments(lang).to_uppercase();
+    let taxes = if look.vat_included { words::pick(lang, "taxes included", "شاملة الضرائب") } else { words::pick(lang, "before taxes", "قبل الضرائب") };
+    svg.text(x + pad, y + 30.0, &label, font(11.0, 700, MUTED), Align::Start);
+    svg.text(x + w - pad, y + 30.0, taxes, font(11.5, 400, MUTED), Align::End);
+    for (i, fee) in fees.iter().enumerate() {
+        let ry = y + 46.0 + row * i as f32;
+        if i > 0 {
+            svg.line(x + pad, ry, x + w - pad, ry, HAIRLINE, 1.0);
+        }
+        let strong = font(14.0, 700, INK);
+        let amount = words::egp(fee.amount(account.line, look.vat_included), lang);
+        svg.text(x + w - pad, ry + 21.0, &amount, font(14.0, 800, INK), Align::End);
+        let name = svg.fit(fee.name_in(lang), strong, w * 0.5);
+        svg.text(x + pad, ry + 21.0, &name, strong, Align::Start);
+        if let Some(due) = words::due(fee, look.now, lang) {
+            let color = if fee.is_late(look.now) { DANGER } else { MUTED };
+            svg.text(x + pad + svg.width(&name, strong) + 10.0, ry + 21.0, &due, font(12.0, 400, color), Align::Start);
+        }
+    }
     h
 }
 
@@ -180,8 +220,11 @@ pub(crate) fn facts(svg: &mut Svg, x: f32, y: f32, w: f32, account: &Account, lo
     }
     if let Some(needed) = needed {
         let f = font(12.0, 600, MUTED);
-        let text = svg.fit(&words::recharge(needed, look.vat_included, false, lang), f, half - pad * 2.0);
-        svg.text(bx + pad, y + if owed.is_some() { 97.0 } else { 80.0 }, &text, f, Align::Start);
+        let room = half - pad * 2.0;
+        let full = words::recharge(needed, look.vat_included, false, lang);
+        // Two amounts can take more room than there is.
+        let text = if svg.width(&full, f) <= room { full } else { words::recharge(needed, look.vat_included, true, lang) };
+        svg.text(bx + pad, y + if owed.is_some() { 97.0 } else { 80.0 }, &svg.fit(&text, f, room), f, Align::Start);
     }
     h
 }
@@ -247,6 +290,10 @@ fn layout(svg: &mut Svg, account: &Account, look: &Look, pad: f32, inner: f32) -
     }
     y += main_panel(svg, pad, y, inner, account, look) + 12.0;
     y += facts(svg, pad, y, inner, account, look) + 12.0;
+    let f = fees(svg, pad, y, inner, account, look);
+    if f > 0.0 {
+        y += f + 12.0;
+    }
     let o = others(svg, pad, y, inner, account, look);
     if o > 0.0 {
         y += o + 12.0;

@@ -397,24 +397,7 @@ h2 { margin: 12px 0 16px; font-size: clamp(38px, 5.2vw, 64px); font-weight: 800;
 .bubble.bot { align-self: flex-start; border-bottom-left-radius: 5px; background: var(--ink-3); }
 .bubble b { color: var(--yellow); }
 .widgets { display: flex; gap: 14px; margin-top: auto; }
-.widget {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  width: 150px;
-  aspect-ratio: 1;
-  padding: 14px;
-  border-radius: 26px;
-  background: var(--paper);
-  color: var(--ink);
-}
-.widget-dark { background: #0f0e0e; color: var(--on-dark); }
-.widget-top { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; }
-.widget-top img { border-radius: 6px; }
-.widget b { display: block; font-size: 36px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
-.widget small { font-size: 12px; font-weight: 600; opacity: 0.66; }
-.meter { height: 7px; overflow: hidden; border-radius: 99px; background: rgba(127, 120, 110, 0.25); }
-.meter i { display: block; height: 100%; border-radius: inherit; background: var(--yellow); }
+.widgets img { width: 158px; max-width: calc(50% - 7px); height: auto; }
 .upcoming { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 44px; }
 .upcoming span { padding: 10px 17px; border: 2px solid var(--dark-line); border-radius: 999px; font-weight: 700; font-size: 15px; }
 .upcoming .upcoming-label { border: 0; padding-left: 0; color: var(--yellow); font-size: 13px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -520,8 +503,6 @@ footer { padding: 52px 0 60px; }
   .downloads { grid-template-columns: 1fr 1fr; }
   .carriers { grid-template-columns: minmax(0, 1fr); }
   .cta-head { flex-direction: column; align-items: flex-start; }
-  .widgets { flex-wrap: wrap; }
-  .widget { width: calc(50% - 7px); }
   summary { font-size: 18px; }
 }
 

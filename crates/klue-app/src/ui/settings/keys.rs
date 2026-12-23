@@ -20,13 +20,13 @@ use crate::{
 /// The sub keys as the server has them, and the one being made or changed.
 #[derive(Default)]
 pub struct Keys {
-    list: Option<Vec<SubKey>>,
+    pub(super) list: Option<Vec<SubKey>>,
     loading: bool,
-    error: Option<Error>,
+    pub(super) error: Option<Error>,
     form: Option<KeyForm>,
     /// The key whose Revoke was pressed once: it's asked again.
-    revoke: Option<String>,
-    revoking: bool,
+    pub(super) revoke: Option<String>,
+    pub(super) revoking: bool,
     revoke_error: Option<Error>,
     /// The key just made, whose row says what to do with it.
     made: Option<String>,
@@ -146,7 +146,7 @@ pub fn update(keys: &mut Keys, msg: KeyMsg, lang: klue_core::store::Lang) -> Tas
             }
             form.saving = true;
             form.error = None;
-            let request = SubKeyRequest { name: form.name.trim().to_string(), lines: form.lines.clone(), refresh: form.refresh };
+            let request = SubKeyRequest { name: form.name.trim().to_string(), lines: form.lines.clone(), refresh: form.refresh, widget: None };
             return match form.id.clone() {
                 Some(id) => call(move |c| async move { c.change_key(&id, &request).await }, |r| Msg::Keys(KeyMsg::Saved(r))),
                 None => call(move |c| async move { c.add_key(&request).await }, |r| Msg::Keys(KeyMsg::Saved(r))),
@@ -237,6 +237,8 @@ pub fn view<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
     let link = current.link();
     let devices = health.map(|h| h.devices).unwrap_or_default();
     let mut rows: Vec<El<'a>> = Vec::new();
+    // Widgets have a section of their own.
+    let list: Vec<&SubKey> = list.iter().filter(|k| k.widget.is_none()).collect();
     if list.is_empty() {
         rows.push(container(ctx.muted(w.no_sub_keys, 13.0)).padding([10, 0]).into());
     }
@@ -354,27 +356,34 @@ fn key_row<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, key: &'a SubKey, text: String
         items.push(outcome(ctx, true, w.key_made.into()));
     }
     if asking {
-        let mut confirm: Vec<El<'a>> = vec![ctx.muted(w.revoke_text, 12.5).line_height(1.4).into()];
-        if let Some(e) = &k.revoke_error {
-            confirm.push(outcome(ctx, false, server::describe(e, ctx.lang)));
-        }
-        let danger = button(ctx.text(if k.revoking { w.revoking } else { w.revoke }, 13.0, Weight::ExtraBold, iced::Color::WHITE))
-            .padding([7, 12])
-            .style(move |_, status| {
-                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                button::Style {
-                    background: Some(iced::Background::Color(if hovered { theme::mix(p.danger, iced::Color::BLACK, 0.12) } else { p.danger })),
-                    border: theme::border(p.danger, 0.0, 8.0),
-                    ..Default::default()
-                }
-            })
-            .on_press_maybe((!k.revoking).then(|| wrap(Msg::Keys(KeyMsg::Revoke(key.id.clone())))));
-        confirm.push(
-            ctx.row(vec![super::super::fill_x(), ctx.outline(ctx.s.cancel, (!k.revoking).then(|| wrap(Msg::Keys(KeyMsg::Cancel)))).into(), danger.into()])
-                .spacing(8)
-                .into(),
-        );
-        items.push(container(column(confirm).spacing(8).align_x(ctx.start())).padding(12).style(move |_| theme::outlined(theme::fade(p.danger, 0.06), theme::fade(p.danger, 0.4), 10.0)).into());
+        items.push(confirm_revoke(ctx, k, &key.id, w.revoke_text));
     }
     container(column(items).spacing(8).align_x(ctx.start())).padding([10, 0]).into()
+}
+
+/// Asks again before a key goes, saying what stops working.
+pub(super) fn confirm_revoke<'a>(ctx: &Ctx<'a>, k: &'a Keys, id: &str, text: &'a str) -> El<'a> {
+    let p = ctx.p;
+    let w = words(ctx.lang);
+    let mut confirm: Vec<El<'a>> = vec![ctx.muted(text, 12.5).line_height(1.4).into()];
+    if let Some(e) = &k.revoke_error {
+        confirm.push(outcome(ctx, false, server::describe(e, ctx.lang)));
+    }
+    let danger = button(ctx.text(if k.revoking { w.revoking } else { w.revoke }, 13.0, Weight::ExtraBold, iced::Color::WHITE))
+        .padding([7, 12])
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(iced::Background::Color(if hovered { theme::mix(p.danger, iced::Color::BLACK, 0.12) } else { p.danger })),
+                border: theme::border(p.danger, 0.0, 8.0),
+                ..Default::default()
+            }
+        })
+        .on_press_maybe((!k.revoking).then(|| wrap(Msg::Keys(KeyMsg::Revoke(id.to_string())))));
+    confirm.push(
+        ctx.row(vec![super::super::fill_x(), ctx.outline(ctx.s.cancel, (!k.revoking).then(|| wrap(Msg::Keys(KeyMsg::Cancel)))).into(), danger.into()])
+            .spacing(8)
+            .into(),
+    );
+    container(column(confirm).spacing(8).align_x(ctx.start())).padding(12).style(move |_| theme::outlined(theme::fade(p.danger, 0.06), theme::fade(p.danger, 0.4), 10.0)).into()
 }

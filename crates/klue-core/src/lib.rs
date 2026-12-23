@@ -15,6 +15,7 @@ pub mod stats;
 pub mod store;
 pub mod transfer;
 pub mod update;
+pub mod widget;
 
 pub use error::FetchError;
-pub use model::{Bundle, BundleKind, BundleState, Carrier, Consumption, LineType, Recharge, Unit, Usage};
+pub use model::{Bundle, BundleKind, BundleState, Carrier, Consumption, Fee, Landline, LandlineState, LineType, Recharge, Unit, Usage};

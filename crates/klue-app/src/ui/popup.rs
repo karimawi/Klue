@@ -58,6 +58,9 @@ pub fn view(app: &App) -> El<'_> {
                     _ => s.borrowed.to_string(),
                 })
             });
+            // An internet that won't work until its landline is back matters more than either.
+            let landline = account.usage.as_ref().and_then(|u| u.landline_stopped()).map(|l| klue_report::words::landline_short(l, ctx.lang).to_string());
+            let state = landline.or(state);
             let frozen = main.is_some_and(|m| matches!(m.state, BundleState::Frozen | BundleState::Inactive));
             // Don't break inside the number.
             let number = account.pretty_number().replace(' ', "\u{a0}");

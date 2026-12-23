@@ -704,6 +704,8 @@ pub(crate) fn parse_usage_with(
         owed_egp: (owed_egp > 0.0).then(|| (owed_egp * 100.0).round() / 100.0),
         renewal_egp: None,
         renewal_taxed_egp: None,
+        fees: Vec::new(),
+        landline: None,
         subscribed_at: main.starts_at,
         renews_at,
         bundles,

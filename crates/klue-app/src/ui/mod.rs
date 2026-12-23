@@ -13,6 +13,7 @@ pub mod popup;
 pub mod settings;
 pub mod smooth;
 pub mod transfer;
+pub mod widgets;
 pub mod window;
 
 use chrono::{DateTime, Utc};
@@ -172,11 +173,18 @@ impl<'a> Ctx<'a> {
         .into()
     }
 
-    /// A caution sign for a line whose last refresh failed, with what went wrong and when.
+    /// A caution sign for a line whose last refresh failed, with what went wrong and when, or
+    /// whose internet won't work until its landline is back.
     pub fn caution(&self, account: &klue_core::store::Account, size: f32) -> Option<El<'a>> {
-        let error = account.last_error.as_ref()?;
+        let vat = self.app.snap.data.settings.vat_included;
+        let landline = account.usage.as_ref().and_then(|u| u.landline_stopped()).map(|l| klue_report::words::landline(l, vat, self.lang));
+        let failed = account.last_error.as_ref().map(|e| i18n::caution(e, account.last_attempt, self.clock, self.lang));
+        let says: Vec<String> = landline.into_iter().chain(failed).collect();
+        if says.is_empty() {
+            return None;
+        }
         let sign = container(self.icon(Icon::Warning, size, self.p.danger)).padding(2);
-        Some(self.tip_long(sign, i18n::caution(error, account.last_attempt, self.clock, self.lang)))
+        Some(self.tip_long(sign, says.join("\n")))
     }
 
     /// A tooltip with a sentence or two, wrapped.

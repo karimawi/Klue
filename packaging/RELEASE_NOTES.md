@@ -2,18 +2,15 @@ Klue keeps the quota, balance and renewal date of your Egyptian telecom lines in
 
 This is a beta. If something looks off, please open an issue.
 
-## New in 0.8.1
-- The recharge a line needs is now what you'll really pay. A mobile line gets 70 of every 100 EGP recharged, so renewing a 120 EGP bundle takes 171.43 rather than 136.80, and what's left in the balance counts for as much more. Home internet and landlines pay 14% VAT, or what WE lists for Ardy 50 and 80. It also says which renewal it's for
-- `klue` and `klue-cli` work in a terminal on every system once you've opened Klue: it adds them to your `PATH` by itself. `klue lines` is the same as `klue-cli lines`, and `klue` alone opens the app
-- Arch, Omarchy, Fedora and other Linux systems without Debian packages: updates install the `.tar.gz` build instead of downloading a `.deb` nothing can open, asking for the administrator's password when Klue's folder needs it. Klue adds itself to the app launcher, and `curl -fsSL https://klue.wkar.im/install.sh | sh` installs it in one line
-- New theme, **Match carrier - Dark**, and every carrier now has a light and a dark look in its own brand colors (Orange used to be dark only)
-- The tray's quick view opens faster, most of all the first time and after Klue has been idle
-- A WE line with no quota says what it usually is, an expired package, and what to do about it: renew it, or use Salefny
-- WE payments say where each one was paid, as WE records it: the My WE app, the WE website, a point of sale, an authorized dealer and so on. In Arabic, their method and channel are in Arabic too
-- Klue offers an update only once it's a full release on GitHub. A pre-release, there to be tried first, isn't offered
-- In Settings → General → About, Website opens Klue's website and the developer's name opens wkar.im
-- A Donate button in About, with the links from the project's sponsor settings on GitHub, so they stay current without a new version
-- In Arabic, what's left reads "80.9 جيجا متبقية" everywhere, as on a line's page: Home's cards said "متبقي جيجا"
+## New in 0.9.0
+- Widgets for your phone. Your lines on an iPhone or Android Home Screen, or the iPhone's Lock Screen, drawn by Klue Server: what's left with its add-ons, gifts, balance and renewal, or your usage on a chart, for today, the last 7 days, this cycle, past cycles or months
+- A wizard makes them: the widget button on a line or a Home tab, or Settings → Widgets. Pick the lines, a style (Tank or Poster), light, dark or the carrier's colors, and a size, and a preview of your own lines follows every choice. It ends with a script, everything already set in it, to paste into a free app on the phone: Scriptable on iPhone, or the separate Scriptable for Android. It tells you when your phone has fetched the widget
+- A large widget can show up to six lines at once
+- Each widget has a key of its own that gets its picture and nothing else. Settings → Widgets lists them, gives you a script again, and revokes one at once
+- `klue-cli widgets` makes the same scripts from a terminal, and saves previews
+- WE lines that pay for more than their package, like a router's rent or installment, say so. The recharge is given in two parts, "Recharge 395.00 EGP + 10.00 EGP + taxes", and what the second part is for is listed under the balance with its price and when it's due. Before, Klue counted the package alone
+- Home internet stops when the landline it runs on isn't renewed. When your WE account can see that landline, Klue checks it too, and says "The internet won't work until WE Ardy is renewed" with what to recharge it by. It shows on the line, on Home, in the tray's quick view, on widgets, in the server's messages and reports, and in `klue-cli`. If the landline isn't on your account, WE doesn't let Klue see it
+- Widgets need Klue Server 0.9, and a server has to be on 0.9 to read the two WE changes above: update yours too. "More about widgets", on the wizard's last page, has the steps for each phone and what to do when a widget doesn't show up
 
 <!-- The app's update dialog stops here. -->
 

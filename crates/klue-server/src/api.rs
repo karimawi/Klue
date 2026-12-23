@@ -17,12 +17,16 @@ use axum::{
 use std::future::ready;
 use chrono::Utc;
 use futures_util::{Stream, StreamExt, stream};
-use klue_core::{Carrier, LineType, Usage, store::Lang};
+use klue_core::{
+    Carrier, LineType, Usage,
+    store::{Account, Lang},
+    widget::{MOST_LINES, Widget},
+};
 use klue_engine::{
     Op,
     remote::{
         APP_VERSION, Access, AddRequest, Added, CaptchaAnswer, Copy, DEVICE_ID, DEVICE_NAME, Event, Failure, Health, NOT_FOR_SUB_KEYS, OthersRequest, Problem, ProxySettings, ProxyTest,
-        Reading, RefreshRequest, ReportPeriod, SecretUpdate, ServerSettings, SubKey, SubKeyRequest, VerifyRequest, secret,
+        Reading, RefreshRequest, ReportPeriod, SecretUpdate, ServerSettings, SubKey, SubKeyRequest, VerifyRequest, WIDGET_PATH, secret,
     },
 };
 use serde::Deserialize;
@@ -66,7 +70,7 @@ pub fn router(state: Arc<State>) -> Router {
         .route("/v1/report", get(report))
         .merge(owner)
         .layer(middleware::from_fn_with_state(state.clone(), key));
-    Router::new().route("/v1/ping", get(|| async { "ok" })).merge(keyed).layer(CompressionLayer::new()).with_state(state)
+    Router::new().route("/v1/ping", get(|| async { "ok" })).route(WIDGET_PATH, get(widget)).merge(keyed).layer(CompressionLayer::new()).with_state(state)
 }
 
 /// The device a request came from, for the log.
@@ -89,6 +93,8 @@ async fn key(Axum(state): Shared, mut request: Request, next: Next) -> Response 
     let sub = state.keys.find(given);
     let caller = match (owner, sub) {
         (true, _) => Caller::Owner,
+        // A widget's key is for its picture alone.
+        (false, Some(key)) if key.widget.is_some() => return not_for_sub_keys(),
         (false, Some(key)) => Caller::Sub(key),
         (false, None) => return (StatusCode::UNAUTHORIZED, Json(Failure::BadRequest { detail: "wrong key".into() })).into_response(),
     };
@@ -478,6 +484,64 @@ async fn report(Axum(state): Shared, Extension(who): Extension<Who>, Extension(c
     }
 }
 
+/// A picture for a phone's widget. The key comes in a header or, for apps that take nothing
+/// but an address, in the address: there only a widget's key or a sub key will do, as an
+/// address gets around. What the address leaves out is as the widget was made.
+async fn widget(Axum(state): Shared, headers: HeaderMap, Query(asked): Query<Vec<(String, String)>>) -> Response {
+    // Read by a person setting a widget up, so in words.
+    let refuse = |status: StatusCode, says: String| (status, says).into_response();
+    let find = |name: &str| asked.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
+    let bearer = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    let secret = state.secret.read().map(|s| s.clone()).unwrap_or_default();
+    let owner = !secret.is_empty() && bearer.is_some_and(|b| same(b.as_bytes(), secret.as_bytes()));
+    let caller = match (owner, state.keys.find(bearer.or(find("key")).unwrap_or_default())) {
+        (true, _) => Caller::Owner,
+        (false, Some(key)) => Caller::Sub(key),
+        (false, None) => return refuse(StatusCode::UNAUTHORIZED, "This widget's key isn't one of the server's. It may have been revoked.".into()),
+    };
+    let mut widget = match &caller {
+        Caller::Sub(key) => key.widget.clone().unwrap_or_default(),
+        Caller::Owner => Widget::default(),
+    };
+    for (option, value) in &asked {
+        if let Err(e) = widget.set(option, value) {
+            return refuse(StatusCode::BAD_REQUEST, format!("{e}."));
+        }
+    }
+    // Drawn sharp for any phone, and never huge.
+    let scale = match find("scale").map(str::parse::<f32>) {
+        None => 3.0,
+        Some(Ok(s)) if (1.0..=6.0).contains(&s) => s,
+        Some(_) => return refuse(StatusCode::BAD_REQUEST, "scale takes a number from 1 to 6.".into()),
+    };
+    let lines: Vec<Account> = crate::channels::all_lines(&state).into_iter().filter(|a| caller.covers(&a.id)).collect();
+    // By id, as scripts have them, or by name or number, as a person would.
+    let mut shown = Vec::new();
+    for asked in &widget.lines {
+        let same = |a: &&Account| a.id == *asked || a.number == *asked || a.nickname.as_deref().is_some_and(|n| n.trim().to_lowercase() == asked.to_lowercase());
+        match lines.iter().find(same) {
+            Some(line) => shown.push(line),
+            None => return refuse(StatusCode::NOT_FOUND, format!("There's no line {asked} for this key.")),
+        }
+    }
+    if widget.lines.is_empty() {
+        shown.extend(lines.first());
+    }
+    if shown.is_empty() {
+        return refuse(StatusCode::NOT_FOUND, "This widget's lines aren't on the server any more.".into());
+    }
+    if let Caller::Sub(key) = &caller {
+        state.keys.fetched(&key.id);
+    }
+    let look = crate::channels::look(&state, Some(widget.lang));
+    let shown: Vec<Account> = shown.into_iter().cloned().collect();
+    let png = tokio::task::spawn_blocking(move || klue_report::widget::png(&widget, &shown.iter().collect::<Vec<_>>(), &look, scale)).await;
+    match png {
+        Ok(Some(png)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], png).into_response(),
+        _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "The picture couldn't be drawn.".into()),
+    }
+}
+
 #[derive(Deserialize)]
 struct After {
     after: Option<u64>,
@@ -502,13 +566,22 @@ async fn list_keys(Axum(state): Shared) -> Json<Vec<SubKey>> {
 fn known_lines(state: &State, mut request: SubKeyRequest) -> SubKeyRequest {
     let data = state.engine.snapshot().data;
     request.lines.retain(|id| data.account(id).is_some());
+    if let Some(widget) = &mut request.widget {
+        widget.lines.retain(|id| data.account(id).is_some());
+        widget.lines.truncate(MOST_LINES);
+    }
     request
+}
+
+/// What the log calls a key.
+fn kind(key: &SubKey) -> &'static str {
+    if key.widget.is_some() { "the widget" } else { "sub key" }
 }
 
 async fn add_key(Axum(state): Shared, Extension(who): Extension<Who>, Json(request): Json<SubKeyRequest>) -> Response {
     match state.keys.add(known_lines(&state, request)) {
         Ok(key) => {
-            tracing::info!("{who} made sub key {}", key.name);
+            tracing::info!("{who} made {} {}", kind(&key), key.name);
             Json(key).into_response()
         }
         Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, Failure::Internal { detail: format!("couldn't save the keys: {e}") }),
@@ -518,7 +591,7 @@ async fn add_key(Axum(state): Shared, Extension(who): Extension<Who>, Json(reque
 async fn change_key(Axum(state): Shared, Extension(who): Extension<Who>, Path(id): Path<String>, Json(request): Json<SubKeyRequest>) -> Response {
     match state.keys.change(&id, known_lines(&state, request)) {
         Some(Ok(key)) => {
-            tracing::info!("{who} changed sub key {}", key.name);
+            tracing::info!("{who} changed {} {}", kind(&key), key.name);
             state.keys_changed();
             Json(key).into_response()
         }
@@ -528,10 +601,10 @@ async fn change_key(Axum(state): Shared, Extension(who): Extension<Who>, Path(id
 }
 
 async fn remove_key(Axum(state): Shared, Extension(who): Extension<Who>, Path(id): Path<String>) -> Response {
-    let name = state.keys.get(&id).map(|k| k.name);
+    let revoked = state.keys.get(&id).map(|k| format!("{} {}", kind(&k), k.name));
     match state.keys.remove(&id) {
         Ok(true) => {
-            tracing::info!("{who} revoked sub key {}", name.unwrap_or_default());
+            tracing::info!("{who} revoked {}", revoked.unwrap_or_default());
             state.devices.forget_key(&id);
             state.keys_changed();
             StatusCode::NO_CONTENT.into_response()
@@ -656,7 +729,7 @@ mod tests {
         let (state, _, dir) = server("events");
         let data = state.engine.snapshot().data;
         let (mine, other) = (data.accounts[0].id.clone(), data.accounts[1].id.clone());
-        let key = state.keys.add(SubKeyRequest { name: "Mom".into(), lines: Lines(Some(vec![mine.clone()])), refresh: false }).unwrap();
+        let key = state.keys.add(SubKeyRequest { name: "Mom".into(), lines: Lines(Some(vec![mine.clone()])), refresh: false, widget: None }).unwrap();
         let caller = Caller::Sub(key.clone());
         let at = Utc::now();
         let renewal = |id: &str| Event::Alert { event: klue_core::alerts::AlertEvent::RenewalToday { account_id: id.into(), renews_at: at } };
@@ -671,10 +744,82 @@ mod tests {
         assert_eq!(shape(&state, &Caller::Owner, renewal(&other)), Some(Some(renewal(&other))));
 
         // Changed, the key's devices see another epoch; revoked, their stream ends.
-        state.keys.change(&key.id, SubKeyRequest { name: "Mom".into(), lines: Lines(None), refresh: false }).unwrap().unwrap();
+        state.keys.change(&key.id, SubKeyRequest { name: "Mom".into(), lines: Lines(None), refresh: false, widget: None }).unwrap().unwrap();
         assert_eq!(shape(&state, &caller, Event::Rev { epoch: "e".into(), rev: 3 }), Some(Some(Event::Rev { epoch: format!("e.{}.2", key.id), rev: 3 })));
         assert!(state.keys.remove(&key.id).unwrap());
         assert_eq!(shape(&state, &caller, Event::Rev { epoch: "e".into(), rev: 3 }), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Fetches a widget. The status, what kind of answer it is, and the answer.
+    async fn fetch(state: &Arc<State>, key: Option<&str>, query: &str) -> (StatusCode, String, Vec<u8>) {
+        let mut request = axum::http::Request::builder().uri(format!("/widget.png{query}"));
+        if let Some(key) = key {
+            request = request.header("authorization", format!("Bearer {key}"));
+        }
+        let response = router(state.clone()).oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        let kind = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        (response.status(), kind, axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec())
+    }
+
+    /// A PNG's width and height.
+    fn size(png: &[u8]) -> (u32, u32) {
+        assert_eq!(&png[1..4], b"PNG");
+        let at = |i: usize| u32::from_be_bytes(png[i..i + 4].try_into().unwrap());
+        (at(16), at(20))
+    }
+
+    #[tokio::test]
+    async fn a_widgets_key_gets_its_picture_and_nothing_else() {
+        let (state, owner, dir) = server("widget");
+        let data = state.engine.snapshot().data;
+        let (mine, other) = (data.accounts[0].clone(), data.accounts[1].clone());
+        let request = serde_json::json!({ "name": "iPhone", "lines": null, "refresh": true, "widget": { "lines": [mine.id, "gone"], "type": "quota", "style": "poster", "look": "dark", "size": "small", "lang": "en" } });
+        let (status, made) = ask(&state, &owner, "admin", "POST", "/v1/keys", Some(request)).await;
+        assert_eq!(status, StatusCode::OK);
+        let made: SubKey = serde_json::from_value(made).unwrap();
+        assert_eq!(made.lines, Lines(Some(vec![mine.id.clone()])));
+        assert!(!made.refresh && made.fetched_at.is_none());
+
+        // The picture, as it was made or as the address asks, by header or in the address.
+        let (status, kind, png) = fetch(&state, Some(&made.secret), "").await;
+        assert_eq!((status, kind.as_str(), size(&png)), (StatusCode::OK, "image/png", (474, 474)));
+        let (status, _, png) = fetch(&state, None, &format!("?key={}&type=usage&by=week&style=tank&look=carrier&size=medium&scale=2", made.secret)).await;
+        assert_eq!((status, size(&png)), (StatusCode::OK, (676, 316)));
+        let listed: Vec<SubKey> = serde_json::from_value(ask(&state, &owner, "admin", "GET", "/v1/keys", None).await.1).unwrap();
+        assert!(listed[0].fetched_at.is_some());
+
+        // Its line by number too; another line isn't there for it.
+        assert_eq!(fetch(&state, Some(&made.secret), &format!("?line={}", mine.number)).await.0, StatusCode::OK);
+        let (status, _, says) = fetch(&state, Some(&made.secret), &format!("?line={}", other.id)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(String::from_utf8(says).unwrap().starts_with("There's no line"));
+        let (status, _, says) = fetch(&state, Some(&made.secret), "?style=neon").await;
+        assert_eq!((status, String::from_utf8(says).unwrap().as_str()), (StatusCode::BAD_REQUEST, "style=neon isn't one of: tank, poster."));
+        assert_eq!(fetch(&state, Some(&made.secret), "?scale=50").await.0, StatusCode::BAD_REQUEST);
+        // What a later version may add is no reason to refuse.
+        assert_eq!(fetch(&state, Some(&made.secret), "?shine=1").await.0, StatusCode::OK);
+
+        // Nothing else is the widget's, not even what sub keys see.
+        for (method, path) in [("GET", "/v1/health"), ("GET", "/v1/sync"), ("GET", "/v1/events"), ("POST", "/v1/refresh"), ("GET", "/v1/report"), ("GET", "/v1/keys"), ("GET", "/v1/copy")] {
+            assert_eq!(ask(&state, &made.secret, "phone", method, path, None).await.0, StatusCode::FORBIDDEN, "{method} {path}");
+        }
+        assert!(state.devices.list().iter().all(|d| d.id != "phone"));
+
+        // The server's own key works in the header, never in an address. A sub key draws its
+        // own lines.
+        assert_eq!(fetch(&state, Some(&owner), &format!("?line={}", other.id)).await.0, StatusCode::OK);
+        assert_eq!(fetch(&state, None, &format!("?key={owner}")).await.0, StatusCode::UNAUTHORIZED);
+        let sub = state.keys.add(SubKeyRequest { name: "Mom".into(), lines: Lines(Some(vec![other.id.clone()])), refresh: false, widget: None }).unwrap();
+        assert_eq!(fetch(&state, None, &format!("?key={}&line={}", sub.secret, other.id)).await.0, StatusCode::OK);
+        assert_eq!(fetch(&state, None, &format!("?key={}&line={}", sub.secret, mine.id)).await.0, StatusCode::NOT_FOUND);
+
+        // Several lines on a large one; none, and revoked.
+        let (status, _, png) = fetch(&state, Some(&owner), &format!("?line={},{}&size=4x3&scale=1", mine.id, other.id)).await;
+        assert_eq!((status, size(&png)), (StatusCode::OK, (276, 338)));
+        assert_eq!(fetch(&state, None, "").await.0, StatusCode::UNAUTHORIZED);
+        assert!(state.keys.remove(&made.id).unwrap());
+        assert_eq!(fetch(&state, Some(&made.secret), "").await.0, StatusCode::UNAUTHORIZED);
         let _ = std::fs::remove_dir_all(dir);
     }
 

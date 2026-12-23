@@ -305,6 +305,8 @@ mod tests {
             owed_egp: None,
             renewal_egp: None,
             renewal_taxed_egp: None,
+            fees: Vec::new(),
+            landline: None,
             bundles: vec![bundle.clone()],
             subscribed_at: None,
             renews_at: None,

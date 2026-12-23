@@ -81,19 +81,109 @@ impl LineType {
     }
 }
 
-/// What a line needs recharging by for its package to renew.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// What a line needs recharging by for its package to renew, and its other payments with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Recharge {
     /// What has to reach the balance, without taxes. 0 when there's enough.
     pub balance: f64,
     /// What to pay for that much to reach it, taxes included.
     pub pay: f64,
+    /// The part of `balance` that's for other payments ([`Usage::fees`]).
+    #[serde(default)]
+    pub fees_balance: f64,
+    /// The part of `pay` that's for them.
+    #[serde(default)]
+    pub fees_pay: f64,
 }
 
 impl Recharge {
     pub fn amount(&self, with_taxes: bool) -> f64 {
         if with_taxes { self.pay } else { self.balance }
     }
+
+    /// The amount in two: for the package, and for the other payments when there are any. The
+    /// balance goes to the package first, so when it covers the package all that's left is
+    /// for the others, and it's one amount again.
+    pub fn split(&self, with_taxes: bool) -> (f64, Option<f64>) {
+        let (all, fees) = if with_taxes { (self.pay, self.fees_pay) } else { (self.balance, self.fees_balance) };
+        let package = ((all - fees) * 100.0).round() / 100.0;
+        if fees > 0.0 && package > 0.0 { (package, Some(fees)) } else { (all, None) }
+    }
+
+    /// The same amounts with the other payments no longer apart, for where there's no room.
+    pub fn together(self) -> Recharge {
+        Recharge { fees_balance: 0.0, fees_pay: 0.0, ..self }
+    }
+}
+
+/// Something a line pays for besides its package, from the same balance: a router's rent or
+/// installment, an extra service.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fee {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_ar: Option<String>,
+    /// Each time, without taxes.
+    pub egp: f64,
+    /// When it's taken. In the past, it's still waiting for the balance to cover it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_at: Option<DateTime<Utc>>,
+}
+
+impl Fee {
+    pub fn name_in(&self, lang: Lang) -> &str {
+        self.name_ar.as_deref().filter(|_| lang == Lang::Ar).unwrap_or(&self.name)
+    }
+
+    /// What it takes on this `line`, the way [`Usage::recharge`] counts it.
+    pub fn amount(&self, line: LineType, with_taxes: bool) -> f64 {
+        piastres(if with_taxes { self.egp * line.paid_per_pound() } else { self.egp })
+    }
+
+    /// Its day passed without the balance covering it.
+    pub fn is_late(&self, now: DateTime<Utc>) -> bool {
+        self.due_at.is_some_and(|at| at < now)
+    }
+}
+
+/// Whether the landline under a home internet line works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LandlineState {
+    #[default]
+    Active,
+    /// Its package ended and wasn't renewed.
+    Ended,
+    /// Stopped for another reason, like an unpaid bill.
+    Suspended,
+}
+
+/// The landline a home internet line runs on (WE Ardy), when the internet's account can see
+/// it. The internet stops when the landline does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Landline {
+    pub state: LandlineState,
+    #[serde(default)]
+    pub package: Option<String>,
+    #[serde(default)]
+    pub package_ar: Option<String>,
+    /// When its package renews, or was to.
+    #[serde(default)]
+    pub renews_at: Option<DateTime<Utc>>,
+    /// What renewing it takes, once it has ended.
+    #[serde(default)]
+    pub recharge: Option<Recharge>,
+}
+
+impl Landline {
+    pub fn package_in(&self, lang: Lang) -> Option<&str> {
+        self.package_ar.as_deref().filter(|_| lang == Lang::Ar).or(self.package.as_deref())
+    }
+}
+
+/// Rounded to piastres, and never below nothing.
+fn piastres(egp: f64) -> f64 {
+    (egp.max(0.0) * 100.0).round() / 100.0
 }
 
 /// The unit the carrier uses for a bucket. Amounts stay in it, so "992 MB" doesn't turn
@@ -358,6 +448,12 @@ pub struct Usage {
     /// The same with taxes, paid by a recharge from an empty balance, when the carrier says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub renewal_taxed_egp: Option<f64>,
+    /// What else the line pays from its balance, besides the package.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fees: Vec<Fee>,
+    /// The landline a home internet line runs on, when its account can see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landline: Option<Landline>,
     /// In display order: the first is the main quota.
     pub bundles: Vec<Bundle>,
     pub subscribed_at: Option<DateTime<Utc>>,
@@ -480,23 +576,27 @@ impl Usage {
         self.owed_egp.filter(|o| *o > 0.0).map(|o| if with_taxes { o } else { crate::format::without_vat(o) })
     }
 
+    /// The landline under this home internet line, when it has stopped: the internet won't
+    /// work until it's back.
+    pub fn landline_stopped(&self) -> Option<&Landline> {
+        self.landline.as_ref().filter(|l| l.state != LandlineState::Active)
+    }
+
     /// What this `line` needs recharging by for the package to renew: anything owed, then the
-    /// price beyond the balance. The balance already had its taxes taken, so each pound in it
-    /// saves [`LineType::paid_per_pound`] at the counter. `None` when the price isn't known,
-    /// and for postpaid lines, which are billed instead.
+    /// price and the line's other payments beyond the balance. The balance already had its
+    /// taxes taken, so each pound in it saves [`LineType::paid_per_pound`] at the counter.
+    /// `None` when the price isn't known, and for postpaid lines, which are billed instead.
     pub fn recharge(&self, line: LineType) -> Option<Recharge> {
         if self.info.payment == Some(PaymentKind::Postpaid) {
             return None;
         }
-        let piastres = |egp: f64| (egp.max(0.0) * 100.0).round() / 100.0;
         let price = self.renewal_egp.filter(|p| *p > 0.0)?;
         let balance = self.balance_egp.unwrap_or(0.0);
         let rate = line.paid_per_pound();
         let taxed = self.renewal_taxed_egp.filter(|t| *t >= price).unwrap_or(price * rate);
-        Some(Recharge {
-            balance: piastres(price + self.owed(false).unwrap_or(0.0) - balance),
-            pay: piastres(taxed + (self.owed(true).unwrap_or(0.0) - balance) * rate),
-        })
+        let fees: f64 = self.fees.iter().map(|f| f.egp).sum();
+        let (needed, pay) = (piastres(price + fees + self.owed(false).unwrap_or(0.0) - balance), piastres(taxed + (fees + self.owed(true).unwrap_or(0.0) - balance) * rate));
+        Some(Recharge { balance: needed, pay, fees_balance: piastres(fees).min(needed), fees_pay: piastres(fees * rate).min(pay) })
     }
 
     /// Start of the billing cycle, or a month before renewal if the carrier doesn't say.
@@ -561,6 +661,8 @@ mod tests {
             owed_egp: None,
             renewal_egp: None,
             renewal_taxed_egp: None,
+            fees: Vec::new(),
+            landline: None,
             bundles,
             subscribed_at: None,
             renews_at: None,
@@ -631,6 +733,8 @@ mod tests {
             owed_egp: None,
             renewal_egp: None,
             renewal_taxed_egp: None,
+            fees: Vec::new(),
+            landline: None,
             bundles: vec![bundle("data", Unit::Mb, 4748.0, 992.0), bundle("minutes", Unit::Minutes, 500.0, 120.0)],
             subscribed_at: None,
             renews_at: None,
@@ -656,6 +760,8 @@ mod tests {
             owed_egp: owed,
             renewal_egp: price,
             renewal_taxed_egp: None,
+            fees: Vec::new(),
+            landline: None,
             bundles: Vec::new(),
             subscribed_at: None,
             renews_at: None,
@@ -685,6 +791,44 @@ mod tests {
         let mut ardy = usage(Some(80.0), Some(10.0), None, None);
         ardy.renewal_taxed_egp = Some(94.4);
         assert_eq!(on(ardy, LineType::Voice), Some((70.0, 83.0)));
+    }
+
+    #[test]
+    fn other_payments_add_to_the_recharge_and_stay_apart_from_the_package() {
+        let router = Fee { name: "PREMIUM Router".into(), name_ar: Some("راوتر PREMIUM".into()), egp: 10.0, due_at: None };
+        let usage = |balance: f64| Usage { balance_egp: Some(balance), renewal_egp: Some(395.0), fees: vec![router.clone()], ..usage_of(Vec::new()) };
+        let r = usage(0.0).recharge(LineType::Landline).unwrap();
+        assert_eq!((r.balance, r.pay), (405.0, 461.7));
+        assert_eq!((r.split(false), r.split(true)), ((395.0, Some(10.0)), (450.3, Some(11.4))));
+        // The balance goes to the package first.
+        let r = usage(8.77).recharge(LineType::Landline).unwrap();
+        assert_eq!(r.split(false), (386.23, Some(10.0)));
+        // What's left to pay is only the router's, or nothing.
+        let r = usage(398.0).recharge(LineType::Landline).unwrap();
+        assert_eq!((r.balance, r.split(false), r.split(true)), (7.0, (7.0, None), (7.98, None)));
+        let r = usage(500.0).recharge(LineType::Landline).unwrap();
+        assert_eq!((r.split(false), r.split(true)), ((0.0, None), (0.0, None)));
+        assert_eq!((router.amount(LineType::Landline, false), router.amount(LineType::Landline, true)), (10.0, 11.4));
+        assert_eq!((router.name_in(Lang::En), router.name_in(Lang::Ar)), ("PREMIUM Router", "راوتر PREMIUM"));
+    }
+
+    #[test]
+    fn usage_without_the_newer_fields_still_reads() {
+        // Kept by a Klue from before other payments and landlines were read.
+        let mut v = serde_json::to_value(usage_of(Vec::new())).unwrap();
+        assert!(v.get("fees").is_none() && v.get("landline").is_none(), "nothing extra is written without them");
+        v.as_object_mut().unwrap().remove("renewal_egp");
+        let old: Usage = serde_json::from_value(v).unwrap();
+        assert_eq!((old.fees.len(), old.landline.is_none()), (0, true));
+    }
+
+    #[test]
+    fn only_a_stopped_landline_stops_the_internet() {
+        let with = |state| Usage { landline: Some(Landline { state, package: None, package_ar: None, renews_at: None, recharge: None }), ..usage_of(Vec::new()) };
+        assert!(usage_of(Vec::new()).landline_stopped().is_none());
+        assert!(with(LandlineState::Active).landline_stopped().is_none());
+        assert!(with(LandlineState::Ended).landline_stopped().is_some());
+        assert!(with(LandlineState::Suspended).landline_stopped().is_some());
     }
 
     #[test]

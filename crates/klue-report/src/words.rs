@@ -2,7 +2,7 @@
 
 use chrono::{DateTime, Datelike, Local, Timelike, Utc};
 use klue_core::{
-    BundleKind, BundleState, Carrier, Consumption, FetchError, LineType, Unit,
+    BundleKind, BundleState, Carrier, Consumption, Fee, FetchError, Landline, LandlineState, LineType, Unit,
     store::{Clock, Lang},
 };
 
@@ -153,6 +153,18 @@ pub fn date_short(at: DateTime<Utc>, lang: Lang) -> String {
     if ar(lang) { format!("{} {}", d.day(), MONTHS_AR[m]) } else { format!("{} {}", d.day(), &MONTHS_EN[m][..3]) }
 }
 
+/// "Dec".
+pub(crate) fn month_short(at: DateTime<Utc>, lang: Lang) -> String {
+    let m = at.with_timezone(&Local).month0() as usize;
+    if ar(lang) { MONTHS_AR[m].into() } else { MONTHS_EN[m][..3].into() }
+}
+
+/// "December".
+pub(crate) fn month_long(at: DateTime<Utc>, lang: Lang) -> String {
+    let m = at.with_timezone(&Local).month0() as usize;
+    if ar(lang) { MONTHS_AR[m] } else { MONTHS_EN[m] }.into()
+}
+
 /// "1 – 28 November 2026", or across months "28 Oct – 28 Nov 2026".
 pub fn date_range(from: DateTime<Utc>, to: DateTime<Utc>, lang: Lang) -> String {
     let (a, b) = (from.with_timezone(&Local), to.with_timezone(&Local));
@@ -176,24 +188,104 @@ pub fn calls(c: &Consumption, lang: Lang) -> Option<String> {
     })
 }
 
+/// "10.00 EGP".
+pub fn egp(v: f64, lang: Lang) -> String {
+    format!("{} {}", klue_core::format::money(v), pick(lang, "EGP", "جنيه"))
+}
+
 /// Under a balance: "Recharge 107.93 EGP + taxes to renew", or with taxes "Recharge 154.19 EGP
-/// to renew, taxes included"; "Enough for the next renewal" when the balance covers it.
-/// `short` is for the report's narrow columns: "Recharge 107.93 + taxes".
+/// to renew, taxes included"; "Enough for the next renewal" when the balance covers it. With
+/// other payments on the line, "Recharge 395.00 EGP + 10.00 EGP + taxes to renew". `short` is
+/// for the report's narrow columns: "Recharge 107.93 + taxes".
 pub fn recharge(needed: klue_core::Recharge, with_taxes: bool, short: bool, lang: Lang) -> String {
     let amount = needed.amount(with_taxes);
     if amount <= 0.0 {
         return pick(lang, if short { "Enough to renew" } else { "Enough for the next renewal" }, if short { "يكفي للتجديد" } else { "الرصيد يكفي للتجديد القادم" }).into();
     }
-    let m = klue_core::format::money(amount);
+    let one = |v: f64| if short { klue_core::format::money(v) } else { egp(v, lang) };
+    let m = match needed.split(with_taxes) {
+        (package, Some(fees)) => format!("{} + {}", one(package), one(fees)),
+        (all, None) => one(all),
+    };
     match (ar(lang), with_taxes, short) {
-        (false, false, false) => format!("Recharge {m} EGP + taxes to renew"),
-        (false, true, false) => format!("Recharge {m} EGP to renew, taxes included"),
-        (true, false, false) => format!("اشحن {m} جنيه + الضرائب للتجديد"),
-        (true, true, false) => format!("اشحن {m} جنيه شاملة الضرائب للتجديد"),
+        (false, false, false) => format!("Recharge {m} + taxes to renew"),
+        (false, true, false) => format!("Recharge {m} to renew, taxes included"),
+        (true, false, false) => format!("اشحن {m} + الضرائب للتجديد"),
+        (true, true, false) => format!("اشحن {m} شاملة الضرائب للتجديد"),
         (false, false, true) => format!("Recharge {m} + taxes"),
         (false, true, true) => format!("Recharge {m} with taxes"),
         (true, false, true) => format!("اشحن {m} + الضرائب"),
         (true, true, true) => format!("اشحن {m} بالضرائب"),
+    }
+}
+
+/// The recharge in the least room, for where it stands under a balance in a narrow column:
+/// the amounts, and the taxes on a line of their own.
+pub fn recharge_in_two(needed: klue_core::Recharge, with_taxes: bool, lang: Lang) -> Option<(String, &'static str)> {
+    let (package, fees) = needed.split(with_taxes);
+    let m = format!("{} + {}", klue_core::format::money(package), klue_core::format::money(fees?));
+    Some((if ar(lang) { format!("اشحن {m}") } else { format!("Recharge {m}") }, if with_taxes { pick(lang, "taxes included", "شاملة الضرائب") } else { pick(lang, "+ taxes", "+ الضرائب") }))
+}
+
+/// "due 2 Jan", or "was due 17 Dec" when its day passed without the balance covering it.
+pub fn due(fee: &Fee, now: DateTime<Utc>, lang: Lang) -> Option<String> {
+    let day = date_short(fee.due_at?, lang);
+    Some(match (fee.is_late(now), ar(lang)) {
+        (true, false) => format!("was due {day}"),
+        (true, true) => format!("استُحق في {day}"),
+        (false, false) => format!("due {day}"),
+        (false, true) => format!("يُستحق في {day}"),
+    })
+}
+
+/// What else a line pays for: "PREMIUM Router: 10.00 EGP, was due 17 Dec".
+pub fn fee(fee: &Fee, line: LineType, with_taxes: bool, now: DateTime<Utc>, lang: Lang) -> String {
+    let due = due(fee, now, lang).map(|d| format!("{} {d}", pick(lang, ",", "،"))).unwrap_or_default();
+    // Keeps the amount after a Latin name in Arabic, on the name's own side of it.
+    let mark = pick(lang, "", "\u{200F}");
+    format!("{}{mark}: {}{due}", fee.name_in(lang), egp(fee.amount(line, with_taxes), lang))
+}
+
+/// Above them.
+pub fn other_payments(lang: Lang) -> &'static str {
+    pick(lang, "Other payments", "مدفوعات أخرى")
+}
+
+/// On a home internet line whose landline has stopped: "The internet won't work until WE Ardy
+/// is renewed".
+pub fn landline_stops(landline: &Landline, lang: Lang) -> &'static str {
+    match (landline.state, ar(lang)) {
+        (LandlineState::Suspended, false) => "The internet won’t work: its landline is suspended",
+        (LandlineState::Suspended, true) => "الإنترنت لن يعمل: الخط الأرضي موقوف",
+        (_, false) => "The internet won’t work until WE Ardy is renewed",
+        (_, true) => "الإنترنت لن يعمل حتى تُجدَّد باقة WE أرضي",
+    }
+}
+
+/// The same in a line's card or row.
+pub fn landline_brief(landline: &Landline, lang: Lang) -> &'static str {
+    match landline.state {
+        LandlineState::Suspended => pick(lang, "No internet: the landline is suspended", "لا إنترنت: الخط الأرضي موقوف"),
+        _ => pick(lang, "No internet until WE Ardy is renewed", "لا إنترنت حتى تُجدَّد باقة WE أرضي"),
+    }
+}
+
+/// The whole sentence, and what renewing it takes when that's known.
+pub fn landline(landline: &Landline, with_taxes: bool, lang: Lang) -> String {
+    let says = landline_stops(landline, lang);
+    let taxes = if with_taxes { "" } else { pick(lang, " + taxes", " + الضرائب") };
+    match landline.recharge.map(|r| r.amount(with_taxes)).filter(|a| *a > 0.0) {
+        Some(a) if ar(lang) => format!("{says} (اشحن الخط الأرضي {}{taxes})", egp(a, lang)),
+        Some(a) => format!("{says} (recharge the landline {}{taxes})", egp(a, lang)),
+        None => says.into(),
+    }
+}
+
+/// The same in a few words, for widgets and the tray's quick view.
+pub fn landline_short(landline: &Landline, lang: Lang) -> &'static str {
+    match landline.state {
+        LandlineState::Suspended => pick(lang, "Ardy suspended", "الأرضي موقوف"),
+        _ => pick(lang, "Renew WE Ardy", "جدّد WE أرضي"),
     }
 }
 

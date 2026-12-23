@@ -36,6 +36,10 @@ pub fn view<'a>(ctx: &Ctx<'a>, account: &'a Account) -> El<'a> {
     if let Some(error) = &account.last_error {
         page = page.push(gap(16.0)).push(notice(ctx, Icon::Warning, ctx.p.danger, i18n::error_title(error, ctx.lang), i18n::error_text(error, account.carrier, ctx.clock, ctx.lang)));
     }
+    if let Some(landline) = account.usage.as_ref().and_then(|u| u.landline_stopped()) {
+        let (title, body) = i18n::landline_notice(landline, ctx.app.snap.data.settings.vat_included, ctx.now, ctx.lang);
+        page = page.push(gap(16.0)).push(notice(ctx, Icon::Landline, p.danger, title, body));
+    }
     if let Some(usage) = &account.usage
         && let Some(state) = state_notice(ctx, account, usage)
     {
@@ -94,6 +98,7 @@ fn header<'a>(ctx: &Ctx<'a>, account: &'a Account, refreshing: bool) -> El<'a> {
     if ctx.may_change() {
         tools.push(ctx.tool(Icon::Pencil, s.rename, Some(Message::OpenModal(ModalKind::Rename(id.clone()))), false));
         tools.push(ctx.tool(Icon::Bell, s.alerts, Some(Message::OpenModal(ModalKind::Alerts(id.clone()))), false));
+        tools.push(ctx.tool(Icon::Widgets, super::widgets::words(ctx.lang).make, Some(Message::OpenModal(ModalKind::Widget(vec![id.clone()]))), false));
     }
     let tools = ctx.row(tools).spacing(8);
     container(ctx.row(vec![container(who).width(Length::Fill).align_x(ctx.start()).into(), tools.into()]).align_y(Alignment::End).spacing(24))
@@ -424,6 +429,18 @@ fn money_and_line<'a>(ctx: &Ctx<'a>, account: &'a Account, usage: &'a Usage) -> 
     if let Some(needed) = usage.recharge(account.line) {
         let on = usage.renews_at.filter(|at| *at > ctx.now);
         balance = balance.push(ctx.muted(i18n::recharge_to_renew(needed, vat, on, ctx.lang), 12.5));
+    }
+    // What else the line pays for, which the recharge has to cover too.
+    if !usage.fees.is_empty() {
+        let mut fees = column![ctx.muted(i18n::other_payments(vat, ctx.lang), 12.0)].spacing(3).align_x(ctx.start());
+        for fee in &usage.fees {
+            let amount = format!("{} {}", format::money(fee.amount(account.line, vat)), s.egp);
+            fees = fees.push(ctx.row(vec![ctx.semi(fee.name_in(ctx.lang), 13.0).into(), ctx.text(amount, 13.0, Weight::Semibold, p.mu).into()]).spacing(8));
+            if let Some(due) = klue_report::words::due(fee, ctx.now, ctx.lang) {
+                fees = fees.push(ctx.text(due, 12.0, Weight::Normal, if fee.is_late(ctx.now) { p.danger } else { p.mu }));
+            }
+        }
+        balance = balance.push(gap(2.0)).push(fees);
     }
 
     let info = &usage.info;

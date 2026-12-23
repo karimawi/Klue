@@ -25,6 +25,7 @@ mod server;
 mod stats;
 mod text;
 mod transfer;
+mod widget;
 
 use std::process::ExitCode;
 
@@ -156,6 +157,12 @@ enum Command {
     Import(transfer::ImportArgs),
     /// Save a PDF report of every line.
     Report(transfer::ReportArgs),
+    /// Widgets for a phone's Home Screen, drawn by Klue Server.
+    #[command(visible_alias = "widget")]
+    Widgets {
+        #[command(subcommand)]
+        command: Option<widget::WidgetsCommand>,
+    },
     /// Klue Server: its health, devices, sub keys, settings and log.
     #[command(subcommand)]
     Server(server::ServerCommand),
@@ -377,6 +384,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Export(args) => transfer::export(&ctx, &args).await,
         Command::Import(args) => transfer::import(&ctx, &args).await,
         Command::Report(args) => transfer::report(&ctx, &args).await,
+        Command::Widgets { command } => widget::run(&ctx, command.as_ref().unwrap_or(&widget::WidgetsCommand::List)).await,
         Command::Server(command) => server::run(&ctx, &command).await,
         Command::Status => lines::status(&ctx).await,
         Command::Notice { accept } => notice::run(&ctx, accept).await,

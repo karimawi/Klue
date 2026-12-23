@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Local, TimeZone, Timelike, Utc};
 use klue_core::{
-    Bundle, BundleKind, BundleState, Carrier, Consumption, FetchError, LineType, Unit, Usage,
+    Bundle, BundleKind, BundleState, Carrier, Consumption, Fee, FetchError, Landline, LandlineState, LineType, Recharge, Unit, Usage,
     carriers::we,
     model::{LineInfo, Payment, PaymentKind, Speed},
     store::{Account, AppData, BundleAlert, Card, Group, LeadUnit, RenewalReminder, ThresholdMode},
@@ -113,6 +113,8 @@ fn build(l: Line) -> Account {
         owed_egp: l.borrowed.map(|(_, owed)| owed),
         renewal_egp: Some(l.price),
         renewal_taxed_egp: None,
+        fees: Vec::new(),
+        landline: None,
         bundles,
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -341,6 +343,16 @@ pub fn data() -> AppData {
         a.last_error = Some(FetchError::Network("connection timed out".into()));
         a.last_attempt = Some(Utc::now() - chrono::Duration::minutes(4));
     }
+    // The home internet has a router to pay for besides its package. The other one's landline
+    // wasn't renewed, so it doesn't work.
+    let ardy = |state, renews_at, recharge| Landline { state, package: Some("WE Ardy 40".into()), package_ar: Some("باقة WE أرضي 40".into()), renews_at: Some(renews_at), recharge };
+    if let Some(u) = accounts[0].usage.as_mut() {
+        u.fees = vec![Fee { name: "PREMIUM Router".into(), name_ar: Some("راوتر PREMIUM".into()), egp: 10.0, due_at: u.renews_at }];
+        u.landline = Some(ardy(LandlineState::Active, at(1, 9), None));
+    }
+    if let Some(u) = accounts[1].usage.as_mut() {
+        u.landline = Some(ardy(LandlineState::Ended, u.fetched_at - chrono::Duration::days(2), Some(Recharge { balance: 36.4, pay: 41.5, ..Default::default() })));
+    }
     let mains = |at: &[usize]| at.iter().map(|&i| Card::main(&accounts[i].id)).collect::<Vec<_>>();
     // Home with every line and the second landline's minutes beside its internet, and a tab
     // of two of the lines.
@@ -386,6 +398,8 @@ pub async fn verify(carrier: Carrier, line: LineType, number: &str, password: &s
         owed_egp: None,
         renewal_egp: None,
         renewal_taxed_egp: None,
+        fees: Vec::new(),
+        landline: None,
         bundles: vec![Bundle {
             key: format!("demo-{number}"),
             kind,
@@ -459,6 +473,8 @@ fn we_landline(number: String, sub: DateTime<Utc>, renew: DateTime<Utc>) -> Usag
         owed_egp: None,
         renewal_egp: None,
         renewal_taxed_egp: None,
+        fees: Vec::new(),
+        landline: None,
         bundles: vec![minutes],
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -502,6 +518,8 @@ fn we_mobile(number: String, sub: DateTime<Utc>, renew: DateTime<Utc>) -> Usage 
         owed_egp: None,
         renewal_egp: None,
         renewal_taxed_egp: None,
+        fees: Vec::new(),
+        landline: None,
         bundles: vec![data],
         subscribed_at: Some(sub),
         renews_at: Some(renew),
@@ -546,6 +564,8 @@ fn orange_units_line(number: String, renew: DateTime<Utc>) -> Usage {
         owed_egp: None,
         renewal_egp: None,
         renewal_taxed_egp: None,
+        fees: Vec::new(),
+        landline: None,
         bundles: vec![
             bundle("Kart El Kebir Bundles", BundleKind::Other, Unit::Units, 388.0, 388.0, BundleState::Active),
             bundle("GO 92 (4250 MBs)", BundleKind::Data, Unit::Mb, 4250.0, 0.0, BundleState::Inactive),

@@ -235,7 +235,7 @@ pub async fn report(ctx: &Ctx, args: &ReportArgs) -> Result<()> {
 /// Writes `bytes` to `path` (`name` in this folder when there's none), readable only by this
 /// user, since it tells about the lines; or to standard output for "-", returning `None`.
 /// A file that's there already is only replaced with `force`, or when the person says so.
-fn save(path: Option<&Path>, name: &str, bytes: &[u8], force: bool) -> Result<Option<PathBuf>> {
+pub fn save(path: Option<&Path>, name: &str, bytes: &[u8], force: bool) -> Result<Option<PathBuf>> {
     let path = path.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(name));
     if path.as_os_str() == "-" {
         let mut out = std::io::stdout().lock();

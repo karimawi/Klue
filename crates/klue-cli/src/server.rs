@@ -416,7 +416,8 @@ fn print_log(ctx: &Ctx, line: &klue_engine::remote::LogLine) {
 
 async fn keys(ctx: &Ctx, server: &Server, command: &KeysCommand) -> Result<()> {
     let list = match server.client.keys().await {
-        Ok(list) => list,
+        // Widgets have keys of their own, and commands of their own.
+        Ok(list) => list.into_iter().filter(|k| k.widget.is_none()).collect::<Vec<_>>(),
         // A server from before sub keys doesn't know what's asked.
         Err(klue_client::Error::Server(e)) if e.starts_with("404") => {
             let version = server.client.health().await.map(|h| h.version).unwrap_or_default();
@@ -466,13 +467,13 @@ async fn keys(ctx: &Ctx, server: &Server, command: &KeysCommand) -> Result<()> {
             }
             let view = ctx.backend.view().await?;
             let lines = if *all { Lines(None) } else { Lines(Some(ids(&view, lines)?)) };
-            let made = server.client.add_key(&SubKeyRequest { name: name.to_string(), lines, refresh: *refresh }).await?;
+            let made = server.client.add_key(&SubKeyRequest { name: name.to_string(), lines, refresh: *refresh, widget: None }).await?;
             print_key(ctx, server, &view, &made, "Made")
         }
         KeysCommand::Change { sub, name, lines, add, remove, all, refresh } => {
-            let k = sub_key(&list, sub)?;
+            let k = sub_key(&list, sub, "sub key")?;
             let view = ctx.backend.view().await?;
-            let mut request = SubKeyRequest { name: k.name.clone(), lines: k.lines.clone(), refresh: k.refresh };
+            let mut request = SubKeyRequest { name: k.name.clone(), lines: k.lines.clone(), refresh: k.refresh, widget: None };
             if let Some(name) = name {
                 let name = name.trim();
                 if name.is_empty() {
@@ -515,12 +516,12 @@ async fn keys(ctx: &Ctx, server: &Server, command: &KeysCommand) -> Result<()> {
             Ok(())
         }
         KeysCommand::Show { sub } => {
-            let k = sub_key(&list, sub)?;
+            let k = sub_key(&list, sub, "sub key")?;
             let view = ctx.backend.view().await?;
             print_key(ctx, server, &view, k, "")
         }
         KeysCommand::Remove { sub, yes } => {
-            let k = sub_key(&list, sub)?;
+            let k = sub_key(&list, sub, "sub key")?;
             if !yes && !ask::confirm(&format!("Revoke \"{}\"? Its devices are refused from now on.", k.name), ask::ADD_YES)? {
                 return Err(Fail::other("Nothing was revoked."));
             }
@@ -584,8 +585,9 @@ fn ids(view: &View, names: &[String]) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-/// A sub key by its number in the list, its id, or its name or the start of it.
-fn sub_key<'a>(list: &'a [SubKey], name: &str) -> Result<&'a SubKey> {
+/// A sub key (or a `kind` made with one) by its number in the list, its id, or its name or
+/// the start of it.
+pub fn sub_key<'a>(list: &'a [SubKey], name: &str, kind: &str) -> Result<&'a SubKey> {
     let wanted = name.trim().to_lowercase();
     if let Ok(n) = wanted.parse::<usize>()
         && let Some(k) = n.checked_sub(1).and_then(|i| list.get(i))
@@ -602,7 +604,7 @@ fn sub_key<'a>(list: &'a [SubKey], name: &str) -> Result<&'a SubKey> {
     }
     match starts.as_slice() {
         [one] => Ok(one),
-        [] => Err(Fail::usage(format!("There's no sub key {}: klue-cli server keys lists them.", find::quoted(name)))),
+        [] => Err(Fail::usage(format!("There's no {kind} {}: klue-cli {} lists them.", find::quoted(name), if kind == "widget" { "widgets" } else { "server keys" }))),
         many => Err(Fail::usage(format!("{} could be {}.", find::quoted(name), many.iter().map(|k| format!("\"{}\"", k.name)).collect::<Vec<_>>().join(" or ")))),
     }
 }

@@ -194,10 +194,10 @@ pub fn report_mail(lines: &[Account], look: &Look, pdf: Vec<u8>) -> Mail {
             format!(
                 r#"<div style="font:700 14px/1.3 {f};color:{INK}">{}{}</div><div style="font:400 12px/1.4 {f};color:{MUTED}">{} · <span dir="ltr">{}</span></div>{}"#,
                 esc(&x.name),
-                if x.failing { format!(r#" <span style="color:{DANGER}">⚠</span>"#) } else { String::new() },
+                if x.warn { format!(r#" <span style="color:{DANGER}">⚠</span>"#) } else { String::new() },
                 x.carrier_name,
                 esc(&x.number),
-                x.problem.as_ref().map(|p| format!(r#"<div style="font:600 12px/1.4 {f};color:{DANGER}">{}</div>"#, esc(p))).unwrap_or_default()
+                x.landline.iter().chain(&x.problem).map(|p| format!(r#"<div style="font:600 12px/1.4 {f};color:{DANGER}">{}</div>"#, esc(p))).collect::<String>()
             ),
             align,
         ));
@@ -207,14 +207,14 @@ pub fn report_mail(lines: &[Account], look: &Look, pdf: Vec<u8>) -> Mail {
         ));
         rows.push_str(&cell(format!(r#"<div style="width:84px">{}</div><div style="font:600 12px/1.6 {f};color:{MUTED}">{:.0}%</div>"#, bar(pct, if low { DANGER } else { YELLOW }), pct), align));
         rows.push_str(&cell(format!(r#"<div style="font:600 13px/1.3 {f};color:{YELLOW_INK}">{}</div>"#, esc(&renews)), align));
-        let recharge = x.recharge.as_ref().map(|r| format!(r#"<div style="font:400 12px/1.4 {f};color:{MUTED}">{}</div>"#, esc(r))).unwrap_or_default();
+        let recharge = x.recharge.iter().chain(&x.fees).map(|r| format!(r#"<div style="font:400 12px/1.4 {f};color:{MUTED}">{}</div>"#, esc(r))).collect::<String>();
         rows.push_str(&cell(format!(r#"<div style="font:600 13px/1.3 {f};color:{INK}">{}</div>{recharge}"#, esc(&balance)), end));
         rows.push_str("</tr>");
         text.push_str(&format!("{} · {}: {left} {} ({pct:.0}%), {renews}, {balance}\n", x.carrier_name, x.name, if of.is_empty() { String::new() } else { format!("{} {of}", words::pick(lang, "of", "من")) }));
-        if let Some(recharge) = &x.recharge {
-            text.push_str(&format!("  {recharge}\n"));
+        for says in x.recharge.iter().chain(&x.fees) {
+            text.push_str(&format!("  {says}\n"));
         }
-        if let Some(problem) = &x.problem {
+        for problem in x.landline.iter().chain(&x.problem) {
             text.push_str(&format!("  ⚠ {problem}\n"));
         }
     }
@@ -327,6 +327,11 @@ mod tests {
             assert!(urgent.contains("X-Priority: 1 (Highest)\r\n") && urgent.contains("Importance: High\r\n"));
             let report = report_mail(&data.accounts, &look, b"%PDF-1.7 test".to_vec());
             assert!(report.html.contains("02 2358 4417") && report.text.contains("62.4"));
+            if lang == Lang::En {
+                for says in ["PREMIUM Router: 10.00 EGP, due ", "The internet won’t work until WE Ardy is renewed"] {
+                    assert!(report.html.contains(says) && report.text.contains(says), "{says}");
+                }
+            }
             let sent = String::from_utf8(message(&settings, &to, report).unwrap().formatted()).unwrap();
             for part in ["multipart/mixed", "multipart/alternative", "multipart/related", "text/plain", "text/html", "image/png", "application/pdf", "klue-report-"] {
                 assert!(sent.contains(part), "{part} missing");
