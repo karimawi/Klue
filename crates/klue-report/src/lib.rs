@@ -8,6 +8,7 @@ mod line;
 mod look;
 mod report;
 mod svg;
+pub mod widget;
 pub mod words;
 
 use chrono::{DateTime, Utc};
@@ -97,12 +98,16 @@ pub fn report_pdf(accounts: &[&Account], period: Period, look: &Look) -> Option<
 
 /// An SVG drawn at `scale` times its size, as PNG.
 pub fn png(svg: &str, scale: f32) -> Option<Vec<u8>> {
+    draw(svg, scale)?.encode_png().ok()
+}
+
+fn draw(svg: &str, scale: f32) -> Option<tiny_skia::Pixmap> {
     let options = usvg::Options { fontdb: fonts::database(), ..Default::default() };
     let tree = usvg::Tree::from_str(svg, &options).ok()?;
     let size = tree.size().to_int_size().scale_by(scale)?;
     let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height())?;
     resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
-    pixmap.encode_png().ok()
+    Some(pixmap)
 }
 
 #[cfg(test)]

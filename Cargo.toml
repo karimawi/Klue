@@ -33,3 +33,13 @@ strip = true
 # Deriving an export file's key would take seconds in a debug build.
 [profile.dev.package.argon2]
 opt-level = 3
+
+# Nor would a widget's picture be instant.
+[profile.dev.package.resvg]
+opt-level = 3
+[profile.dev.package.usvg]
+opt-level = 3
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3

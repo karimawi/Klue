@@ -153,6 +153,18 @@ pub fn date_short(at: DateTime<Utc>, lang: Lang) -> String {
     if ar(lang) { format!("{} {}", d.day(), MONTHS_AR[m]) } else { format!("{} {}", d.day(), &MONTHS_EN[m][..3]) }
 }
 
+/// "Dec".
+pub(crate) fn month_short(at: DateTime<Utc>, lang: Lang) -> String {
+    let m = at.with_timezone(&Local).month0() as usize;
+    if ar(lang) { MONTHS_AR[m].into() } else { MONTHS_EN[m][..3].into() }
+}
+
+/// "December".
+pub(crate) fn month_long(at: DateTime<Utc>, lang: Lang) -> String {
+    let m = at.with_timezone(&Local).month0() as usize;
+    if ar(lang) { MONTHS_AR[m] } else { MONTHS_EN[m] }.into()
+}
+
 /// "1 – 28 November 2026", or across months "28 Oct – 28 Nov 2026".
 pub fn date_range(from: DateTime<Utc>, to: DateTime<Utc>, lang: Lang) -> String {
     let (a, b) = (from.with_timezone(&Local), to.with_timezone(&Local));
