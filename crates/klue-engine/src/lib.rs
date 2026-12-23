@@ -8,6 +8,7 @@ pub mod launch;
 pub mod ops;
 pub mod passwords;
 pub mod remote;
+pub mod script;
 
 pub use engine::{CaptchaRequest, Engine, Remote, Snapshot, TICK, as_shown};
 pub use ops::Op;

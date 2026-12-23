@@ -9,6 +9,7 @@ use klue_core::{
     alerts::AlertEvent,
     history::History,
     store::{Account, AlertDefaults, AppData, Clock, Group, Lang, RefreshEvery, Settings},
+    widget::Widget,
 };
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,13 @@ pub fn at_least(version: &str, min: [u64; 3]) -> bool {
 pub fn understands(version: &str, op: &crate::Op) -> bool {
     op.since().is_none_or(|min| at_least(version, min))
 }
+
+/// The first version of the server that draws widgets. One before it would take a widget's key
+/// for a sub key, which sees more than a picture.
+pub const DRAWS_WIDGETS: [u64; 3] = [0, 9, 0];
+
+/// Where the server gives a widget's picture.
+pub const WIDGET_PATH: &str = "/widget.png";
 
 /// Request headers that say which device is asking.
 pub const DEVICE_ID: &str = "x-klue-device";
@@ -304,6 +312,14 @@ pub struct SubKey {
     /// Goes up with each change, so its devices take their lines afresh.
     #[serde(default)]
     pub generation: u64,
+    /// For a phone's widget rather than a device: the key gets its picture and nothing else.
+    /// What it shows, for the app to write its script again, and for what an address leaves
+    /// out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget: Option<Widget>,
+    /// When the widget was last fetched, since the server started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetched_at: Option<DateTime<Utc>>,
 }
 
 impl SubKey {
@@ -319,6 +335,9 @@ pub struct SubKeyRequest {
     pub name: String,
     pub lines: Lines,
     pub refresh: bool,
+    /// For a widget's key: what it shows. The lines are the widget's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget: Option<Widget>,
 }
 
 /// What a device with a sub key may do.

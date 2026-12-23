@@ -1,6 +1,6 @@
 # klue-cli
 
-Klue from a terminal: your lines, refreshes, statistics, alerts, Home groups and settings, export and import, the PDF report, and Klue Server with its sub keys. It works on the same lines the app shows, so a change made here shows in the app and the other way round.
+Klue from a terminal: your lines, refreshes, statistics, alerts, Home groups and settings, export and import, the PDF report, and Klue Server with its sub keys and phone widgets. It works on the same lines the app shows, so a change made here shows in the app and the other way round.
 
 ```console
 $ klue-cli
@@ -218,6 +218,22 @@ On the server itself (`docker exec`), the key printed has the address in `KLUE_A
 
 klue-cli with a sub key shows its lines and their statistics, and refreshes them if it may. Changes are refused (exit code 3). When the sub key is the one the Klue app here follows, how amounts and related bundles show can still change: that stays with the app on this computer, as it does in the app.
 
+### Widgets
+
+[Widgets](widgets.md) for a phone's Home Screen, as the wizard in the app makes them: `make` gives the widget a key of its own and prints the script to paste into the phone's app.
+
+```sh
+klue-cli widgets                                           # the widgets, and when each was last fetched
+klue-cli widgets make home                                 # remaining quota: tank, in the carrier's colors
+klue-cli widgets make home mom 5532 --size large --style poster -o klue-widget.js
+klue-cli widgets make mom --usage week --look dark --lang ar
+klue-cli widgets preview home --look carrier-dark -o widget.png   # a picture of it, without making one
+klue-cli widgets script Mom                                # prints a widget's script again
+klue-cli widgets remove Mom                                # the phone gets no more pictures
+```
+
+`--phone-address` is where the phone reaches the server, if that isn't the address klue-cli uses: `klue.example.com`, or a whole `https://` link behind a reverse proxy. `preview` works without a server, too. The rest needs Klue Server 0.9 or later and the server's own key.
+
 ### klue-cli's own key
 
 ```sh
@@ -248,7 +264,7 @@ What a command did comes back with `"ok": true`. When it fails, it prints `{"err
 
 Nothing waits for an answer without a terminal: where klue-cli would ask (a password, a passphrase, "are you sure?", Klue's notice), it fails with what to do instead (`--password-stdin`, `--passphrase-stdin`, `--yes`, `klue-cli notice --accept`).
 
-Passwords, passphrases and keys are never printed or logged. The only keys klue-cli prints are sub keys, when they're made or asked for with `keys show`.
+Passwords, passphrases and keys are never printed or logged. The only keys klue-cli prints are sub keys, when they're made or asked for with `keys show`, and widgets' keys, inside their scripts.
 
 ## Environment
 

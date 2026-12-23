@@ -146,7 +146,7 @@ pub fn update(keys: &mut Keys, msg: KeyMsg, lang: klue_core::store::Lang) -> Tas
             }
             form.saving = true;
             form.error = None;
-            let request = SubKeyRequest { name: form.name.trim().to_string(), lines: form.lines.clone(), refresh: form.refresh };
+            let request = SubKeyRequest { name: form.name.trim().to_string(), lines: form.lines.clone(), refresh: form.refresh, widget: None };
             return match form.id.clone() {
                 Some(id) => call(move |c| async move { c.change_key(&id, &request).await }, |r| Msg::Keys(KeyMsg::Saved(r))),
                 None => call(move |c| async move { c.add_key(&request).await }, |r| Msg::Keys(KeyMsg::Saved(r))),
@@ -237,6 +237,8 @@ pub fn view<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm) -> El<'a> {
     let link = current.link();
     let devices = health.map(|h| h.devices).unwrap_or_default();
     let mut rows: Vec<El<'a>> = Vec::new();
+    // Widgets have a section of their own.
+    let list: Vec<&SubKey> = list.iter().filter(|k| k.widget.is_none()).collect();
     if list.is_empty() {
         rows.push(container(ctx.muted(w.no_sub_keys, 13.0)).padding([10, 0]).into());
     }
