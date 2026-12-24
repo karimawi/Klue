@@ -105,12 +105,12 @@ static EN: Words = Words {
 
     look_title: "How should it look?",
     size: "Size",
-    iphone_size_hint: "This is for the preview. On the iPhone, the widget takes whichever size you add to the Home Screen.",
+    iphone_size_hint: "This is for the preview. On the iPhone, the widget takes whichever size you add to the Home Screen or the Lock Screen.",
     android_size_hint: "In Home Screen cells, across and down. Give the widget this much room on the phone.",
     several_hint: "Several lines need the large size. Pick one line for the others.",
     style: "Style",
     colours: "Colors",
-    lock_hint: "The iPhone colors Lock Screen widgets itself, so there's no style to pick.",
+    lock_hint: "The iPhone colors Lock Screen widgets itself. These are for the Home Screen, where the same script works too.",
     language: "Language",
 
     preview: "Preview",
@@ -178,12 +178,12 @@ static AR: Words = Words {
 
     look_title: "كيف يبدو؟",
     size: "الحجم",
-    iphone_size_hint: "هذا للمعاينة. على الآيفون يأخذ الويدجت الحجم الذي تضيفه على الشاشة الرئيسية.",
+    iphone_size_hint: "هذا للمعاينة. على الآيفون يأخذ الويدجت الحجم الذي تضيفه على الشاشة الرئيسية أو شاشة القفل.",
     android_size_hint: "بخانات الشاشة الرئيسية، عرضًا ثم طولًا. أعطِ الويدجت هذه المساحة على الهاتف.",
     several_hint: "عرض أكثر من خط يحتاج إلى الحجم الكبير. اختر خطًا واحدًا لباقي الأحجام.",
     style: "التصميم",
     colours: "الألوان",
-    lock_hint: "يلوّن الآيفون ويدجت شاشة القفل بنفسه، فلا يوجد تصميم لتختاره.",
+    lock_hint: "يلوّن الآيفون ويدجت شاشة القفل بنفسه. هذه الألوان للشاشة الرئيسية، حيث يعمل السكربت نفسه أيضًا.",
     language: "اللغة",
 
     preview: "معاينة",

@@ -62,8 +62,8 @@ fn row<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, key: &'a SubKey) -> El<'a> {
         None => w.not_fetched.to_string(),
     };
     let mut facts = vec![widgets::words::about(widget.show, widget.by, ctx.lang), widgets::words::size(widget.size, ctx.lang).to_string()];
+    facts.push(widgets::words::style(widget.style, ctx.lang).to_string());
     if !widget.size.is_lock_screen() {
-        facts.push(widgets::words::style(widget.style, ctx.lang).to_string());
         facts.push(widgets::words::colours(widget.look, ctx.lang).to_string());
     }
     let who = column![ctx.semi(key.name.clone(), 13.5), ctx.muted(facts.join(" · "), 12.0), ctx.muted(fetched, 12.0)].spacing(2).width(Length::Fill).align_x(ctx.start());
