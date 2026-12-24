@@ -21,13 +21,14 @@ mod logs;
 mod state;
 mod storage;
 mod sync;
+mod tls;
 mod vault;
 
 use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
 use axum_server::{Handle, tls_rustls::RustlsConfig};
 use klue_core::store::Store;
-use klue_engine::{Engine, remote::PORT};
+use klue_engine::{Engine, remote::PORT, script};
 use tracing_subscriber::{EnvFilter, Layer as _, layer::SubscriberExt as _, util::SubscriberInitExt as _};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -99,6 +100,7 @@ fn run(data_dir: PathBuf, port: u16, demo: bool) -> Result<(), String> {
         let engine = Engine::new(store, Box::new(vault::Passwords(vault.clone())), demo, VERSION);
         let state = state::State::new(engine, vault, secret.clone(), data_dir);
         println!("{}", identity::banner(&identity::key(&secret, &id.fingerprint), port));
+        let host = std::env::var("KLUE_ADDRESS").ok().and_then(|a| script::address(&a)).map(|a| script::host(&a).to_string());
         tracing::info!(version = VERSION, demo, "Klue Server starting on port {port}");
 
         tokio::spawn(state::follow(state.clone()));
@@ -107,7 +109,9 @@ fn run(data_dir: PathBuf, port: u16, demo: bool) -> Result<(), String> {
         tokio::spawn(host::measure());
         channels::start(&state);
 
-        let tls = RustlsConfig::from_pem(id.cert_pem.into_bytes(), id.key_pem.into_bytes()).await.map_err(|e| format!("bad certificate: {e}"))?;
+        let certificates = tls::Certificates::new(&state.data_dir, &id, host.as_deref()).map_err(|e| format!("bad certificate: {e}"))?;
+        let tls = RustlsConfig::from_config(Arc::new(certificates.config().map_err(|e| format!("bad certificate: {e}"))?));
+        tokio::spawn(tls::renew(certificates));
         let handle = Handle::new();
         tokio::spawn(shutdown(handle.clone(), state.clone()));
         let addr = SocketAddr::from(([0, 0, 0, 0], port));

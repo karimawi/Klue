@@ -30,6 +30,13 @@ the certificate's fingerprint, so the app checks it's talking to this server and
 even over a bare IP address. Anyone with the key can use the server, so it's treated like a
 password: `klue-server new-key` makes a new one, and every device has to be given it again.
 
+That certificate never changes, so it's valid for a century, and Apple's devices refuse any
+that lasts longer than 825 days or isn't marked for servers. Phones and browsers therefore
+get a second one, valid for a little over a year, which the server makes again two months
+before it runs out. It names the address in `KLUE_ADDRESS`, when there is one. The server
+tells them from Klue's apps by the list of HTTP versions they send as they connect, which
+the apps leave out.
+
 ## Updating
 
 Everything the server keeps is in `/data`: its key and certificate, the vault with the saved

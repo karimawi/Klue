@@ -128,6 +128,8 @@ impl Client {
     pub fn new(address: &str, secret: &str, fingerprint: &str, device: Device) -> Client {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let pinned = Arc::new(Pinned { fingerprint: fingerprint.to_string(), seen: Mutex::new(None), algorithms: provider.signature_verification_algorithms });
+        // It never says which HTTP it speaks (ALPN): that's how the server knows to answer with
+        // the certificate the key pins, and not the one it has for phones.
         let tls = || {
             rustls::ClientConfig::builder_with_provider(provider.clone())
                 .with_safe_default_protocol_versions()

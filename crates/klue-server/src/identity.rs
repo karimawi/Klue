@@ -11,6 +11,10 @@ use sha2::{Digest, Sha256};
 const CERT: &str = "cert.pem";
 const PRIVATE_KEY: &str = "cert.key";
 const SECRET: &str = "key";
+/// Whose certificate it is, and the names it's for: no one checks them, but a certificate has
+/// to have some.
+pub const NAME: &str = "Klue Server";
+pub const NAMES: [&str; 2] = ["klue-server", "localhost"];
 
 pub struct Identity {
     pub cert_pem: String,
@@ -20,14 +24,14 @@ pub struct Identity {
 }
 
 /// The certificate in `dir`, made on the first start. It's valid for decades: the app trusts
-/// it by its fingerprint, not by its dates or names.
+/// it by its fingerprint, not by its dates or names. Phones get another (see `tls.rs`).
 pub fn certificate(dir: &Path) -> io::Result<Identity> {
     let (cert_path, key_path) = (dir.join(CERT), dir.join(PRIVATE_KEY));
     let (cert_pem, key_pem) = match (std::fs::read_to_string(&cert_path), std::fs::read_to_string(&key_path)) {
         (Ok(cert), Ok(key)) => (cert, key),
         _ => {
-            let mut params = rcgen::CertificateParams::new(vec!["klue-server".to_string(), "localhost".to_string()]).map_err(io::Error::other)?;
-            params.distinguished_name.push(rcgen::DnType::CommonName, "Klue Server");
+            let mut params = rcgen::CertificateParams::new(NAMES.map(String::from)).map_err(io::Error::other)?;
+            params.distinguished_name.push(rcgen::DnType::CommonName, NAME);
             params.not_before = rcgen::date_time_ymd(2024, 1, 1);
             params.not_after = rcgen::date_time_ymd(2124, 1, 1);
             let key = rcgen::KeyPair::generate().map_err(io::Error::other)?;

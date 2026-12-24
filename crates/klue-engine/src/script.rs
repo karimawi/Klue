@@ -50,12 +50,17 @@ pub fn address(text: &str) -> Option<String> {
     Some(format!("https://{name}{port}{}{path}", if path.is_empty() { "" } else { "/" }))
 }
 
+/// The name or number in an address from [`address`].
+pub fn host(address: &str) -> &str {
+    let host = address.trim_start_matches("https://").split('/').next().unwrap_or_default();
+    let host = if host.ends_with(']') { host } else { host.rsplit_once(':').map_or(host, |(h, _)| h) };
+    host.trim_matches(['[', ']'])
+}
+
 /// Whether an address from [`address`] works on the same network alone: this computer, or a
 /// home's own numbers.
 pub fn is_local(address: &str) -> bool {
-    let host = address.trim_start_matches("https://").split('/').next().unwrap_or_default();
-    let host = if host.ends_with(']') { host } else { host.rsplit_once(':').map_or(host, |(h, _)| h) };
-    let host = host.trim_matches(['[', ']']);
+    let host = host(address);
     match host.parse::<std::net::IpAddr>() {
         // A VPN such as Tailscale hands out 100.64.0.0/10: it works wherever the VPN does.
         Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
