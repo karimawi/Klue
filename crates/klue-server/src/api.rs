@@ -95,9 +95,15 @@ async fn key(Axum(state): Shared, mut request: Request, next: Next) -> Response 
         (true, _) => Caller::Owner,
         // A widget's key is for its picture alone.
         (false, Some(key)) if key.widget.is_some() => return not_for_sub_keys(),
-        (false, Some(key)) => Caller::Sub(key),
+        (false, Some(key)) => Caller::Sub(key.into()),
         (false, None) => return (StatusCode::UNAUTHORIZED, Json(Failure::BadRequest { detail: "wrong key".into() })).into_response(),
     };
+    if matches!(caller, Caller::Owner)
+        && let Some(at) = text(headers, header::HOST.as_str()).and_then(|h| klue_engine::script::address(&h))
+        && let Ok(mut reached) = state.reached_at.write()
+    {
+        *reached = Some(at);
+    }
     let mut who = Who("A device".into());
     if let Some(id) = text(headers, DEVICE_ID) {
         let name = text(headers, DEVICE_NAME).map(|n| percent_decoded(&n)).unwrap_or_else(|| "Klue".into());
@@ -494,9 +500,9 @@ async fn widget(Axum(state): Shared, headers: HeaderMap, Query(asked): Query<Vec
     let bearer = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
     let secret = state.secret.read().map(|s| s.clone()).unwrap_or_default();
     let owner = !secret.is_empty() && bearer.is_some_and(|b| same(b.as_bytes(), secret.as_bytes()));
-    let caller = match (owner, state.keys.find(bearer.or(find("key")).unwrap_or_default())) {
+    let caller = match (owner, state.keys.find(bearer.or(find("key")).unwrap_or_default()).and_then(|key| within_chat(&state, key))) {
         (true, _) => Caller::Owner,
-        (false, Some(key)) => Caller::Sub(key),
+        (false, Some(key)) => Caller::Sub(key.into()),
         (false, None) => return refuse(StatusCode::UNAUTHORIZED, "This widget's key isn't one of the server's. It may have been revoked.".into()),
     };
     let mut widget = match &caller {
@@ -538,6 +544,7 @@ async fn widget(Axum(state): Shared, headers: HeaderMap, Query(asked): Query<Vec
     }
     if let Caller::Sub(key) = &caller {
         state.keys.fetched(&key.id);
+        crate::channels::telegram::widgets::fetched(&state, key);
     }
     let look = crate::channels::look(&state, Some(widget.lang));
     let shown: Vec<Account> = shown.into_iter().cloned().collect();
@@ -546,6 +553,18 @@ async fn widget(Axum(state): Shared, headers: HeaderMap, Query(asked): Query<Vec
         Ok(Some(png)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], png).into_response(),
         _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "The picture couldn't be drawn.".into()),
     }
+}
+
+/// Narrows the key of a widget made in a Telegram chat to what the chat may see now: `None`
+/// once that's nothing, or the chat isn't linked any more. Every other key is as it is.
+fn within_chat(state: &State, mut key: SubKey) -> Option<SubKey> {
+    let Some(chat) = &key.chat else { return Some(key) };
+    let shared = state.settings().telegram.chats.into_iter().find(|c| c.id == chat.id)?.lines;
+    key.lines.retain(|id| shared.covers(id));
+    if let Some(widget) = &mut key.widget {
+        widget.lines.retain(|id| shared.covers(id));
+    }
+    (!key.lines.0.as_ref().is_some_and(Vec::is_empty)).then_some(key)
 }
 
 #[derive(Deserialize)]
@@ -736,7 +755,7 @@ mod tests {
         let data = state.engine.snapshot().data;
         let (mine, other) = (data.accounts[0].id.clone(), data.accounts[1].id.clone());
         let key = state.keys.add(SubKeyRequest { name: "Mom".into(), lines: Lines(Some(vec![mine.clone()])), refresh: false, widget: None }).unwrap();
-        let caller = Caller::Sub(key.clone());
+        let caller = Caller::Sub(key.clone().into());
         let at = Utc::now();
         let renewal = |id: &str| Event::Alert { event: klue_core::alerts::AlertEvent::RenewalToday { account_id: id.into(), renews_at: at } };
 
@@ -828,6 +847,38 @@ mod tests {
         assert_eq!(fetch(&state, None, "").await.0, StatusCode::UNAUTHORIZED);
         assert!(state.keys.remove(&made.id).unwrap());
         assert_eq!(fetch(&state, Some(&made.secret), "").await.0, StatusCode::UNAUTHORIZED);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_widget_made_in_a_chat_shows_what_the_chat_may_see() {
+        use klue_engine::remote::{MadeIn, TelegramChat};
+
+        let (state, owner, dir) = server("widget-chat");
+        let data = state.engine.snapshot().data;
+        let (one, two) = (data.accounts[0].id.clone(), data.accounts[1].id.clone());
+        let share = |lines: Option<Vec<String>>| state.update_settings(|s| s.telegram.chats = vec![TelegramChat { id: 7, name: "Mom".into(), lines: Lines(lines), alerts: Default::default(), daily_report: false }]);
+        share(None);
+        let widget = Widget { lines: vec![one.clone(), two.clone()], size: klue_core::widget::Size::W4x3, ..Widget::default() };
+        let made = state.keys.add_from(SubKeyRequest { name: String::new(), lines: Lines(None), refresh: false, widget: Some(widget) }, Some(MadeIn { id: 7, name: "Mom".into(), ..MadeIn::default() })).unwrap();
+
+        let (status, _, both) = fetch(&state, Some(&made.secret), "").await;
+        assert_eq!((status, size(&both)), (StatusCode::OK, (828, 1014)));
+        // With one line left to it, the chat's widget has that one, whatever its link asks for.
+        share(Some(vec![two.clone()]));
+        let (status, _, left) = fetch(&state, Some(&made.secret), "").await;
+        assert!(status == StatusCode::OK && left != both);
+        assert_eq!(fetch(&state, Some(&made.secret), &format!("?line={one}")).await.0, StatusCode::NOT_FOUND);
+        // Without any, or unlinked, it stops.
+        share(Some(Vec::new()));
+        assert_eq!(fetch(&state, Some(&made.secret), "").await.0, StatusCode::UNAUTHORIZED);
+        share(None);
+        assert_eq!(fetch(&state, Some(&made.secret), "").await.0, StatusCode::OK);
+        state.update_settings(|s| s.telegram.chats.clear());
+        assert_eq!(fetch(&state, Some(&made.secret), "").await.0, StatusCode::UNAUTHORIZED);
+        // The owner's own list says where it was made.
+        let listed: Vec<SubKey> = serde_json::from_value(ask(&state, &owner, "admin", "GET", "/v1/keys", None).await.1).unwrap();
+        assert_eq!(listed[0].chat.as_ref().map(|c| c.name.as_str()), Some("Mom"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

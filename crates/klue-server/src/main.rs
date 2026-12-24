@@ -111,6 +111,7 @@ fn run(data_dir: PathBuf, port: u16, demo: bool) -> Result<(), String> {
 
         let certificates = tls::Certificates::new(&state.data_dir, &id, host.as_deref()).map_err(|e| format!("bad certificate: {e}"))?;
         let tls = RustlsConfig::from_config(Arc::new(certificates.config().map_err(|e| format!("bad certificate: {e}"))?));
+        let _ = state.certificates.set(certificates.clone());
         tokio::spawn(tls::renew(certificates));
         let handle = Handle::new();
         tokio::spawn(shutdown(handle.clone(), state.clone()));

@@ -320,6 +320,21 @@ pub struct SubKey {
     /// When the widget was last fetched, since the server started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fetched_at: Option<DateTime<Utc>>,
+    /// The Telegram chat a widget was made in, if that's where: it shows only what the chat
+    /// may see.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<MadeIn>,
+}
+
+/// A Telegram chat, as it was when a widget was made there, and where the phone was told to
+/// find the server, to send the script again.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MadeIn {
+    pub id: i64,
+    pub name: String,
+    pub address: String,
+    pub own_certificate: bool,
 }
 
 impl SubKey {

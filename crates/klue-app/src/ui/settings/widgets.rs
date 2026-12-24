@@ -66,7 +66,12 @@ fn row<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, key: &'a SubKey) -> El<'a> {
     if !widget.size.is_lock_screen() {
         facts.push(widgets::words::colours(widget.look, ctx.lang).to_string());
     }
-    let who = column![ctx.semi(key.name.clone(), 13.5), ctx.muted(facts.join(" · "), 12.0), ctx.muted(fetched, 12.0)].spacing(2).width(Length::Fill).align_x(ctx.start());
+    // One made in the Telegram bot, and in which chat.
+    let since = match &key.chat {
+        Some(chat) => format!("{fetched} · {}: {}", words(ctx.lang).telegram, chat.name),
+        None => fetched,
+    };
+    let who = column![ctx.semi(key.name.clone(), 13.5), ctx.muted(facts.join(" · "), 12.0), ctx.muted(since, 12.0)].spacing(2).width(Length::Fill).align_x(ctx.start());
     let again = if widget.size.is_android() { w.link } else { w.script };
     let script = button(ctx.row(vec![ctx.icon(Icon::FileText, 13.0, p.tx), ctx.text(again, 12.0, Weight::Semibold, p.tx).into()]).spacing(6))
         .padding([5, 10])

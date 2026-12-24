@@ -67,6 +67,12 @@ impl Certificates {
         Ok(config)
     }
 
+    /// Whether this is one of the two, as a client gets it.
+    pub fn ours(&self, der: &[u8]) -> bool {
+        let first = |key: &CertifiedKey| key.cert.first().is_some_and(|c| c.as_ref() == der);
+        first(&self.apps) || self.phones.as_ref().is_some_and(|p| p.now.read().is_ok_and(|now| first(&now.1)))
+    }
+
     /// Makes the phones' certificate again when it's about to run out.
     fn renew(&self, today: NaiveDate) {
         let Some(phones) = &self.phones else { return };

@@ -17,6 +17,14 @@ Click the widget button at the top of a line or of a Home tab, or go to **Settin
 
 Settings → Widgets lists the ones you've made and when each was last fetched. **Script** or **Link** gives you a widget's again, and **Revoke** stops it.
 
+## From Telegram
+
+With Klue Server's [Telegram bot](server.md#telegram) you can make one on the phone itself, from Klue Server 0.9.1 on. Send `/widget`, press **🧩 Widget**, or press **Make a widget of it** under a line.
+
+It's the same wizard in one message: a picture of the widget that changes with every button, then the server's address. At the end you get the script as a file, or the link with a button that copies it, and a message once the phone has fetched the widget.
+
+A chat makes widgets of the lines it sees and no others. If you stop sharing a line with the chat, or unlink it, its widgets stop showing that line too. `/widget` lists the chat's widgets, to get a script again or revoke one, and they're in Settings → Widgets with the chat's name.
+
 ## What there is
 
 **Remaining quota** shows what's left, each add-on, rollover and gift that's part of it, the line's balance and when it renews. **Usage** shows what you've used, on a chart, for today, the last 7 days, this cycle, past cycles or months.
@@ -40,7 +48,7 @@ Each comes in **Light** and **Dark**, in Klue's colors, and **Carrier** and **Ca
 
 The script is for [Scriptable](https://scriptable.app), which is free on the App Store.
 
-1. Get the script to the phone: send it to yourself, or, with iCloud Drive on your computer, save the file into its Scriptable folder.
+1. Get the script to the phone: send it to yourself, or, with iCloud Drive on your computer, save the file into its Scriptable folder. A script from the Telegram bot is already there: open the file, tap **Share**, then **Save to Files**, and pick the Scriptable folder in iCloud Drive.
 2. In Scriptable, tap **+** and paste it (a file saved to iCloud Drive is already there). Run it once to see the widget.
 3. If the iPhone asks to let Scriptable find devices on your local network, allow it.
 4. Touch and hold the Home Screen, tap **Edit**, then **Add Widget**, and pick Scriptable in the size you want. Tap the widget while you're still editing, and choose the script.
@@ -148,7 +156,7 @@ klue-cli widgets make home --size 4x2 --link     # the picture's link, for Andro
 | The widget says | What to do |
 | --- | --- |
 | Can't reach Klue Server | Open `https://<the address>/v1/ping` in the phone's browser. If that fails too, the address or the network is the problem. If it says `ok`, the app doesn't accept the server's own certificate: turn that on in it, or use [a domain](#a-domain) |
-| This widget's key was revoked | Make the widget again. |
+| This widget's key was revoked | Make the widget again. One made in the Telegram bot also stops when its chat is unlinked or no longer sees its lines |
 | There's no line … for this key | The Parameter field names a line this widget wasn't made with |
 | Klue has a round and a wide widget for the Lock Screen | The space above the clock takes text only. Add it below the clock |
 

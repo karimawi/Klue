@@ -394,7 +394,7 @@ mod tests {
         let mut t = Tracker::new();
         t.observe(&server);
         let (mine, other) = (server.accounts[0].id.clone(), server.accounts[1].id.clone());
-        let mut key = SubKey { id: "k".into(), name: "Mom".into(), secret: "s".repeat(32), lines: Lines(Some(vec![mine.clone()])), refresh: false, created_at: Utc::now(), generation: 1, widget: None, fetched_at: None };
+        let mut key = SubKey { id: "k".into(), name: "Mom".into(), secret: "s".repeat(32), lines: Lines(Some(vec![mine.clone()])), refresh: false, created_at: Utc::now(), generation: 1, widget: None, fetched_at: None, chat: None };
 
         // A full sync: one line, and the tabs with its cards alone.
         let first = limited(t.since(&server, None, 0), &key, &server);
