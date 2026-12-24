@@ -514,6 +514,12 @@ async fn widget(Axum(state): Shared, headers: HeaderMap, Query(asked): Query<Vec
         Some(Ok(s)) if (1.0..=6.0).contains(&s) => s,
         Some(_) => return refuse(StatusCode::BAD_REQUEST, "scale takes a number from 1 to 6.".into()),
     };
+    // For apps that round the picture themselves, or show what's behind its corners.
+    let corner = match find("corner").map(str::parse::<f32>) {
+        None => klue_report::widget::corner(widget.size),
+        Some(Ok(c)) if (0.0..=60.0).contains(&c) => c,
+        Some(_) => return refuse(StatusCode::BAD_REQUEST, "corner takes a number from 0 to 60.".into()),
+    };
     let lines: Vec<Account> = crate::channels::all_lines(&state).into_iter().filter(|a| caller.covers(&a.id)).collect();
     // By id, as scripts have them, or by name or number, as a person would.
     let mut shown = Vec::new();
@@ -535,7 +541,7 @@ async fn widget(Axum(state): Shared, headers: HeaderMap, Query(asked): Query<Vec
     }
     let look = crate::channels::look(&state, Some(widget.lang));
     let shown: Vec<Account> = shown.into_iter().cloned().collect();
-    let png = tokio::task::spawn_blocking(move || klue_report::widget::png(&widget, &shown.iter().collect::<Vec<_>>(), &look, scale)).await;
+    let png = tokio::task::spawn_blocking(move || klue_report::widget::png(&widget, &shown.iter().collect::<Vec<_>>(), &look, corner, scale)).await;
     match png {
         Ok(Some(png)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], png).into_response(),
         _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "The picture couldn't be drawn.".into()),
@@ -797,6 +803,8 @@ mod tests {
         let (status, _, says) = fetch(&state, Some(&made.secret), "?style=neon").await;
         assert_eq!((status, String::from_utf8(says).unwrap().as_str()), (StatusCode::BAD_REQUEST, "style=neon isn't one of: tank, poster."));
         assert_eq!(fetch(&state, Some(&made.secret), "?scale=50").await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(fetch(&state, Some(&made.secret), "?corner=0").await.0, StatusCode::OK);
+        assert_eq!(fetch(&state, Some(&made.secret), "?corner=round").await.0, StatusCode::BAD_REQUEST);
         // What a later version may add is no reason to refuse.
         assert_eq!(fetch(&state, Some(&made.secret), "?shine=1").await.0, StatusCode::OK);
 

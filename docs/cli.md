@@ -227,12 +227,13 @@ klue-cli widgets                                           # the widgets, and wh
 klue-cli widgets make home                                 # remaining quota: tank, in the carrier's colors
 klue-cli widgets make home mom 5532 --size large --style poster -o klue-widget.js
 klue-cli widgets make mom --usage week --look dark --lang ar
+klue-cli widgets make home --size 4x2 --link               # Android: the picture's link instead of a script
 klue-cli widgets preview home --look carrier-dark -o widget.png   # a picture of it, without making one
 klue-cli widgets script Mom                                # prints a widget's script again
 klue-cli widgets remove Mom                                # the phone gets no more pictures
 ```
 
-`--phone-address` is where the phone reaches the server, if that isn't the address klue-cli uses: `klue.example.com`, or a whole `https://` link behind a reverse proxy. `preview` works without a server, too. The rest needs Klue Server 0.9 or later and the server's own key.
+`--phone-address` is where the phone reaches the server, if that isn't the address klue-cli uses: `klue.example.com`, or a whole `https://` link behind a reverse proxy. `--link` works with `script` as well, and `--json` gives both. `preview` works without a server, too. The rest needs Klue Server 0.9 or later and the server's own key.
 
 ### klue-cli's own key
 

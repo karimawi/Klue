@@ -54,7 +54,11 @@ const KEPT: usize = 80;
 const GUIDE: &str = "https://github.com/karimawi/klue/blob/main/docs/widgets.md";
 const SERVER_GUIDE: &str = "https://github.com/karimawi/klue/blob/main/docs/server.md";
 const IPHONE_APP: &str = "https://apps.apple.com/app/scriptable/id1405459188";
-const ANDROID_APP: &str = "https://uuoxz.github.io/Scriptable/";
+const ANDROID_APP: &str = "https://play.google.com/store/apps/details?id=com.yktp.betterurlimagewidget";
+/// Another developer's app, which runs the script on Android.
+const ANDROID_SCRIPTS: &str = "https://uuoxz.github.io/Scriptable/";
+/// What [`Msg::Copy`] copies, beside the script.
+const LINK: &str = "link";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -105,6 +109,10 @@ enum Fetched {
 struct Made {
     title: String,
     text: String,
+    /// The script's file.
+    file: String,
+    /// The picture's own link.
+    link: String,
     local: bool,
     /// The server answers with its own certificate there, not one that every phone trusts.
     own_certificate: bool,
@@ -182,7 +190,7 @@ impl Wizard {
         if widget.lines.is_empty() {
             widget.lines.extend(all_lines(&snap.data).first().map(|a| a.id.clone()));
         }
-        settle(&mut widget);
+        widget.settle();
         Self::at(Step::Shows, widget, None)
     }
 
@@ -258,30 +266,6 @@ fn thumb_scale(size: Size) -> f32 {
     SCALE * thumb_width(size) / size.points().0
 }
 
-/// Keeps the choices possible: several lines are for what's left, on a large widget.
-fn settle(w: &mut Widget) {
-    if w.show == Show::Usage {
-        w.lines.truncate(1);
-    }
-    if w.lines.len() > 1 && !w.size.takes_several() {
-        w.size = if w.size.is_android() { Size::W4x3 } else { Size::Large };
-    }
-}
-
-/// The nearest size on the other kind of phone.
-fn on_phone(size: Size, android: bool) -> Size {
-    match (size, android) {
-        (Size::Small, true) => Size::W2x2,
-        (Size::Medium, true) => Size::W4x2,
-        (Size::Large, true) => Size::W4x3,
-        (Size::Circle | Size::Rectangle, true) => Size::W4x1,
-        (Size::W2x2, false) => Size::Small,
-        (Size::W4x1 | Size::W4x2, false) => Size::Medium,
-        (Size::W4x3, false) => Size::Large,
-        (size, _) => size,
-    }
-}
-
 /// Every line shown, in the order the user put them.
 fn all_lines(data: &AppData) -> Vec<&Account> {
     data.carriers().into_iter().flat_map(|c| data.accounts_for(c)).collect()
@@ -352,21 +336,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
     let Modal::Widget(w) = &mut app.modal else { return Task::none() };
     let step = w.step;
     match msg {
-        Msg::Phone(android) => w.widget.size = on_phone(w.widget.size, android),
+        Msg::Phone(android) => w.widget.size = w.widget.size.on_android(android),
         Msg::Show(show) => w.widget.show = show,
         Msg::By(by) => w.widget.by = by,
         Msg::Line(id) => {
-            let lines = &mut w.widget.lines;
-            if w.widget.show == Show::Usage {
-                *lines = vec![id];
-            } else if let Some(i) = lines.iter().position(|l| *l == id) {
-                // One stays picked.
-                if lines.len() > 1 {
-                    lines.remove(i);
-                }
-            } else if lines.len() < MOST_LINES {
-                lines.push(id);
-            }
+            w.widget.pick(&id);
         }
         Msg::Size(size) if !w.widget.several() || size.takes_several() => w.widget.size = size,
         Msg::Style(style) => w.widget.style = style,
@@ -396,7 +370,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
                 crate::console::hide(&key.secret);
                 let names = names(&w.widget, &app.snap.data);
                 let script = Script { widget: &w.widget, names: &names, address: &base, key: &key.secret, own_certificate };
-                w.script = Some(Made { title: script.title(), text: script.text(), local: script::is_local(&base), own_certificate });
+                w.script = Some(Made { title: script.title(), text: script.text(), file: script.file_name(), link: script.link(), local: script::is_local(&base), own_certificate });
                 w.fetched = if w.made.is_some() { Fetched::Unknown } else { Fetched::NotSince(None) };
                 w.made = Some(*key);
                 w.phase = Phase::Ready;
@@ -408,13 +382,17 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         },
         Msg::Copy(what) => {
             w.copied = Some(what);
-            let text = if what == settings::UPDATE { what.to_string() } else { w.script.as_ref().map(|s| s.text.clone()).unwrap_or_default() };
+            let text = match (what, &w.script) {
+                (LINK, Some(script)) => script.link.clone(),
+                ("", Some(script)) => script.text.clone(),
+                (command, _) => command.to_string(),
+            };
             return iced::clipboard::write(text);
         }
         Msg::Save => {
             let Some(script) = &w.script else { return Task::none() };
             let text = script.text.clone();
-            let name = format!("{}.js", file_name(&script.title));
+            let name = script.file.clone();
             return Task::perform(
                 async move {
                     let handle = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter("JavaScript", &["js"]).save_file().await?;
@@ -448,7 +426,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         }
         _ => return Task::none(),
     }
-    settle(&mut w.widget);
+    w.widget.settle();
     let moved = w.step != step;
     let focus = if moved && w.step == Step::Reach && blocked().is_none() { iced::widget::operation::focus(ADDRESS) } else { Task::none() };
     // A new step starts at its top.
@@ -478,11 +456,6 @@ fn make(w: &mut Wizard, data: &AppData, anyway: bool) -> Task<Message> {
         Ok((Box::new(key), own_certificate, base))
     };
     Task::perform(async move { server::RUNTIME.spawn(work).await.unwrap_or_else(|e| Err(Problem::Address(Error::Unreachable(e.to_string())))) }, |r| wrap(Msg::Made(r)))
-}
-
-/// A line's name as a file can have it.
-fn file_name(title: &str) -> String {
-    title.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// What stands between this computer and a script, whatever the address.
@@ -586,7 +559,7 @@ fn foot<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
                     items.push(ctx.outline(s.anyway, Some(wrap(Msg::Make(true)))).into());
                 }
                 let ready = !w.busy() && !w.address.trim().is_empty();
-                items.push(ctx.primary(if w.busy() { s.checking } else { s.make_script }, ready.then(|| wrap(Msg::Make(false)))).into());
+                items.push(ctx.primary(if w.busy() { s.checking } else { s.make_it }, ready.then(|| wrap(Msg::Make(false)))).into());
             }
         },
         Step::Phone => items.push(ctx.primary(ctx.s.done, Some(Message::CloseModal)).into()),
@@ -816,20 +789,27 @@ fn phone<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
     let s = words(ctx.lang);
     let Some(script) = &w.script else { return Space::new().into() };
     let android = w.widget.size.is_android();
-    let copied = w.copied == Some("");
-    let copy = button(ctx.row(vec![ctx.icon(if copied { Icon::Check } else { Icon::Copy }, 15.0, p.on), ctx.text(if copied { settings::words(ctx.lang).copied } else { s.copy_script }, 14.0, Weight::ExtraBold, p.on).into()]).spacing(8).align_y(Alignment::Center))
+    let copied = settings::words(ctx.lang).copied;
+    // An Android's app takes the picture's link, an iPhone's the script.
+    let (what, says, app) = if android { (LINK, s.copy_link, ANDROID_APP) } else { ("", s.copy_script, IPHONE_APP) };
+    let done = w.copied == Some(what);
+    let copy = button(ctx.row(vec![ctx.icon(if done { Icon::Check } else { Icon::Copy }, 15.0, p.on), ctx.text(if done { copied } else { says }, 14.0, Weight::ExtraBold, p.on).into()]).spacing(8).align_y(Alignment::Center))
         .padding([10, 16])
         .style(theme::primary(p))
-        .on_press(wrap(Msg::Copy("")));
-    let app = if android { ANDROID_APP } else { IPHONE_APP };
-    let buttons = ctx.row(vec![copy.into(), ctx.outline(s.save_script, Some(wrap(Msg::Save))).into(), link(ctx, s.get_app, app)]).spacing(8).align_y(Alignment::Center);
-    let mut top = column![ctx.semi(s.ready, 13.5), gap(12.0), buttons].align_x(ctx.start()).width(Length::Fill);
+        .on_press(wrap(Msg::Copy(what)));
+    let mut buttons = vec![copy.into()];
+    if !android {
+        buttons.push(ctx.outline(s.save_script, Some(wrap(Msg::Save))).into());
+    }
+    buttons.push(link(ctx, s.get_app, app));
+    let buttons = ctx.row(buttons).spacing(8).align_y(Alignment::Center);
+    let mut top = column![ctx.semi(if android { s.ready_link } else { s.ready }, 13.5), gap(12.0), buttons].align_x(ctx.start()).width(Length::Fill);
     match &w.saved {
         Some(Ok(path)) => top = top.push(gap(8.0)).push(ctx.text(words::script_saved(path, ctx.lang), 12.5, Weight::Semibold, OK)),
         Some(Err(e)) => top = top.push(gap(8.0)).push(ctx.text(e.clone(), 12.5, Weight::Semibold, p.danger)),
         None => {}
     }
-    let steps = words::phone_steps(w.widget.size, &script.title, script.local, ctx.lang).into_iter().enumerate().map(|(i, text)| {
+    let steps = words::phone_steps(w.widget.size, &script.title, script.local, script.own_certificate, words::From::Computer, ctx.lang).into_iter().enumerate().map(|(i, text)| {
         let dot = container(ctx.num((i + 1).to_string(), 11.5, Weight::ExtraBold, p.ac_tx)).center(22).style(move |_| theme::fill(theme::fade(p.ac, 0.14), 11.0));
         ctx.row(vec![dot.into(), container(ctx.body(text, 13.0).line_height(1.5)).width(Length::Fill).padding([1, 0]).align_x(ctx.start()).into()]).spacing(11).align_y(Alignment::Start).into()
     });
@@ -842,10 +822,12 @@ fn phone<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
     };
     let state = container(state).padding([11, 13]).width(Length::Fill).align_x(ctx.start()).style(move |_| theme::outlined(if fetched { theme::fade(OK, 0.1) } else { p.sf }, if fetched { theme::fade(OK, 0.5) } else { p.dvs }, 10.0));
     let mut page = column![top, hline(p.dvs, 1.0), steps, state].spacing(16).width(Length::Fill);
-    if !android {
+    if android {
+        let script = ctx.outline(if w.copied == Some("") { copied } else { s.copy_script }, Some(wrap(Msg::Copy(""))));
+        let buttons = ctx.row(vec![script.into(), ctx.outline(s.save_script, Some(wrap(Msg::Save))).into(), link(ctx, s.get_app, ANDROID_SCRIPTS)]).spacing(8).align_y(Alignment::Center);
+        page = page.push(column![note(ctx, Icon::FileText, s.android_script), gap(10.0), buttons].align_x(ctx.start()));
+    } else {
         page = page.push(note(ctx, Icon::Cloud, s.icloud_hint));
-    } else if script.own_certificate {
-        page = page.push(note(ctx, Icon::Info, s.android_certificate));
     }
     page.push(note(ctx, Icon::Key, s.key_note)).push(link(ctx, s.guide, GUIDE)).into()
 }
@@ -855,31 +837,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn choices_stay_possible() {
-        let mut w = Widget { lines: vec!["a".into(), "b".into()], size: Size::Small, ..Widget::default() };
-        settle(&mut w);
-        assert_eq!(w.size, Size::Large);
-        w.size = on_phone(w.size, true);
-        assert_eq!(w.size, Size::W4x3);
-        w.show = Show::Usage;
-        settle(&mut w);
-        assert_eq!((w.lines.as_slice(), w.size), (["a".to_string()].as_slice(), Size::W4x3));
-        for size in Size::ALL {
-            assert!(on_phone(*size, true).is_android() && !on_phone(*size, false).is_android(), "{size:?}");
-        }
-    }
-
-    #[test]
     fn lock_screen_styles_are_picked_by_their_own_pictures() {
         let w = Widget { lines: vec!["a".into()], size: Size::Circle, ..Widget::default() };
         assert_eq!(style_thumb(&w, Style::Poster), Widget { style: Style::Poster, ..w.clone() });
         assert_eq!(colours_thumb(&w, Colours::Dark).size, Size::Small);
         let several = Widget { lines: vec!["a".into(), "b".into()], size: Size::Large, ..w };
         assert_eq!((style_thumb(&several, Style::Tank).size, style_thumb(&several, Style::Tank).lines.len()), (Size::Small, 1));
-    }
-
-    #[test]
-    fn a_script_can_be_saved_under_its_title() {
-        assert_eq!(file_name("Klue: Home / نت?, usage"), "Klue Home نت , usage");
     }
 }

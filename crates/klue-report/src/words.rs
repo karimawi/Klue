@@ -78,6 +78,7 @@ pub fn state_name(state: BundleState, lang: Lang) -> Option<&'static str> {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Span {
+    Minute,
     Hour,
     Day,
 }
@@ -86,11 +87,13 @@ pub(crate) enum Span {
 pub(crate) fn count(n: i64, span: Span, lang: Lang) -> String {
     if !ar(lang) {
         return match span {
+            Span::Minute => format!("{n} min"),
             Span::Hour => format!("{n} {}", if n == 1 { "hour" } else { "hours" }),
             Span::Day => format!("{n} {}", if n == 1 { "day" } else { "days" }),
         };
     }
     let (one, two, few, many) = match span {
+        Span::Minute => ("دقيقة", "دقيقتين", "دقائق", "دقيقة"),
         Span::Hour => ("ساعة", "ساعتين", "ساعات", "ساعة"),
         Span::Day => ("يوم", "يومين", "أيام", "يوم"),
     };
@@ -99,6 +102,18 @@ pub(crate) fn count(n: i64, span: Span, lang: Lang) -> String {
         2 => two.into(),
         3..=10 => format!("{n} {few}"),
         _ => format!("{n} {many}"),
+    }
+}
+
+/// "5 min", "3 hours", "2 days": how long ago, roughly.
+pub fn ago(d: chrono::Duration, lang: Lang) -> String {
+    let mins = d.num_minutes().max(1);
+    if mins < 60 {
+        count(mins, Span::Minute, lang)
+    } else if mins < 48 * 60 {
+        count(mins / 60, Span::Hour, lang)
+    } else {
+        count(mins / (24 * 60), Span::Day, lang)
     }
 }
 

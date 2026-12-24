@@ -1,9 +1,7 @@
 //! What the widget wizard and Settings → Widgets say, in English and Arabic.
 
-use klue_core::{
-    store::Lang,
-    widget::{By, Colours, Show, Size, Style},
-};
+use klue_core::store::Lang;
+pub use klue_report::widget::words::{From, about, by, colours, fetched_ago, phone_steps, show, size, style};
 
 pub struct Words {
     pub widgets: &'static str,
@@ -56,7 +54,7 @@ pub struct Words {
     pub not_klue: &'static str,
     pub other_certificate: &'static str,
     pub no_answer: &'static str,
-    pub make_script: &'static str,
+    pub make_it: &'static str,
     pub checking: &'static str,
     pub anyway: &'static str,
     pub next: &'static str,
@@ -64,9 +62,11 @@ pub struct Words {
     // On the phone
     pub phone_title: &'static str,
     pub ready: &'static str,
+    pub ready_link: &'static str,
     pub copy_script: &'static str,
+    pub copy_link: &'static str,
     pub save_script: &'static str,
-    pub android_certificate: &'static str,
+    pub android_script: &'static str,
     pub icloud_hint: &'static str,
     pub get_app: &'static str,
     pub waiting: &'static str,
@@ -80,6 +80,7 @@ pub struct Words {
     pub none: &'static str,
     pub loading: &'static str,
     pub script: &'static str,
+    pub link: &'static str,
     pub not_fetched: &'static str,
     pub revoke_text: &'static str,
 }
@@ -130,29 +131,32 @@ static EN: Words = Words {
     wrong_address: "This isn't an address. Write an IP or a domain, such as 203.0.113.7 or klue.example.com:8443.",
     not_klue: "Something answers at this address, but it isn't Klue Server 0.9 or later.",
     other_certificate: "Another server answers at this address: its certificate isn't your server's, and phones wouldn't trust it.",
-    no_answer: "Nothing answered at this address from this computer. If your phone can reach it where this computer can't, make the script anyway.",
-    make_script: "Make the script",
+    no_answer: "Nothing answered at this address from this computer. If your phone can reach it where this computer can't, make the widget anyway.",
+    make_it: "Make the widget",
     checking: "Checking the address…",
     anyway: "Make it anyway",
     next: "Next",
 
     phone_title: "Put it on your phone",
     ready: "The script is ready, with everything you picked in it.",
+    ready_link: "The link is ready. It's a picture, with everything you picked in it.",
     copy_script: "Copy the script",
+    copy_link: "Copy the link",
     save_script: "Save as a file",
-    android_certificate: "Nothing shows up? The app may not accept your server's own certificate. Give Klue Server a domain with HTTPS, and make the script again with that link.",
+    android_script: "There's a script too, for Scriptable for Android: another developer's app, from its own website. Paste it into a new script there.",
     icloud_hint: "With iCloud Drive on this computer, save the file into its Scriptable folder and it shows up in the app by itself.",
     get_app: "Get the app",
     waiting: "Waiting for your phone to fetch the widget…",
     fetched: "Your phone fetched the widget. It's working.",
-    key_note: "The script has a key of its own, which gets this widget's picture and nothing else. Revoke it any time in Settings → Widgets.",
+    key_note: "It has a key of its own, which gets this widget's picture and nothing else. Revoke it any time in Settings → Widgets.",
     guide: "More about widgets",
 
-    intro: "Your lines on your phone's Home Screen or Lock Screen, drawn by Klue Server. Pick what it shows and how it looks, and get a script to paste into a free app on the phone.",
+    intro: "Your lines on your phone's Home Screen or Lock Screen, drawn by Klue Server. Pick what it shows and how it looks, and get a script or a link for a free app on the phone.",
     made: "Your widgets",
     none: "No widgets yet.",
     loading: "Loading the widgets…",
     script: "Script",
+    link: "Link",
     not_fetched: "Not fetched lately",
     revoke_text: "Revoke this widget? The phone stops getting its picture at once.",
 };
@@ -203,29 +207,32 @@ static AR: Words = Words {
     wrong_address: "هذا ليس عنوانًا. اكتب عنوان IP أو نطاقًا، مثل 203.0.113.7 أو klue.example.com:8443.",
     not_klue: "يوجد ما يرد على هذا العنوان، لكنه ليس Klue Server 0.9 أو أحدث.",
     other_certificate: "يرد خادم آخر على هذا العنوان: شهادته ليست شهادة خادمك، ولن تثق بها الهواتف.",
-    no_answer: "لم يرد شيء على هذا العنوان من هذا الجهاز. إن كان هاتفك يصل إليه حيث لا يصل هذا الجهاز، فأنشئ السكربت على أي حال.",
-    make_script: "أنشئ السكربت",
+    no_answer: "لم يرد شيء على هذا العنوان من هذا الجهاز. إن كان هاتفك يصل إليه حيث لا يصل هذا الجهاز، فأنشئ الويدجت على أي حال.",
+    make_it: "أنشئ الويدجت",
     checking: "جارٍ فحص العنوان…",
     anyway: "أنشئه على أي حال",
     next: "التالي",
 
     phone_title: "ضعه على هاتفك",
     ready: "السكربت جاهز، وفيه كل ما اخترته.",
+    ready_link: "الرابط جاهز. هو صورة فيها كل ما اخترته.",
     copy_script: "انسخ السكربت",
+    copy_link: "انسخ الرابط",
     save_script: "احفظه كملف",
-    android_certificate: "لا يظهر شيء؟ ربما لا يقبل التطبيق شهادة خادمك الخاصة. اجعل لـ Klue Server نطاقًا عبر HTTPS، ثم أنشئ السكربت من جديد بذلك الرابط.",
+    android_script: "يوجد سكربت أيضًا، لتطبيق Scriptable for Android: تطبيق لمطوّر آخر من موقعه. الصقه في سكربت جديد هناك.",
     icloud_hint: "إن كان iCloud Drive على هذا الجهاز، فاحفظ الملف في مجلد Scriptable داخله ليظهر في التطبيق وحده.",
     get_app: "نزّل التطبيق",
     waiting: "في انتظار أن يجلب هاتفك الويدجت…",
     fetched: "جلب هاتفك الويدجت. كل شيء يعمل.",
-    key_note: "للسكربت مفتاح خاص به يجلب صورة هذا الويدجت ولا شيء غيرها. يمكنك إلغاؤه في أي وقت من الإعدادات ← الويدجت.",
+    key_note: "للويدجت مفتاح خاص به يجلب صورة هذا الويدجت ولا شيء غيرها. يمكنك إلغاؤه في أي وقت من الإعدادات ← الويدجت.",
     guide: "المزيد عن الويدجت",
 
-    intro: "خطوطك على الشاشة الرئيسية لهاتفك أو على شاشة القفل، يرسمها Klue Server. اختر ما يعرضه وكيف يبدو، واحصل على سكربت تلصقه في تطبيق مجاني على الهاتف.",
+    intro: "خطوطك على الشاشة الرئيسية لهاتفك أو على شاشة القفل، يرسمها Klue Server. اختر ما يعرضه وكيف يبدو، واحصل على سكربت أو رابط لتطبيق مجاني على الهاتف.",
     made: "ما أنشأته",
     none: "لا يوجد ويدجت بعد.",
     loading: "جارٍ التحميل…",
     script: "السكربت",
+    link: "الرابط",
     not_fetched: "لم يُجلب مؤخرًا",
     revoke_text: "إلغاء هذا الويدجت؟ يتوقف وصول صورته إلى الهاتف فورًا.",
 };
@@ -235,122 +242,6 @@ pub fn words(lang: Lang) -> &'static Words {
         Lang::En => &EN,
         Lang::Ar => &AR,
     }
-}
-
-fn pick(lang: Lang, en: &'static str, ar: &'static str) -> &'static str {
-    if lang == Lang::Ar { ar } else { en }
-}
-
-pub fn show(s: Show, lang: Lang) -> &'static str {
-    match s {
-        Show::Quota => pick(lang, "Remaining quota", "المتبقي من الباقة"),
-        Show::Usage => pick(lang, "Usage", "الاستهلاك"),
-    }
-}
-
-pub fn by(b: By, lang: Lang) -> &'static str {
-    match b {
-        By::Today => pick(lang, "Today", "اليوم"),
-        By::Week => pick(lang, "7 days", "7 أيام"),
-        By::Cycle => pick(lang, "This cycle", "هذه الدورة"),
-        By::Cycles => pick(lang, "Past cycles", "الدورات"),
-        By::Months => pick(lang, "Months", "الشهور"),
-    }
-}
-
-pub fn style(s: Style, lang: Lang) -> &'static str {
-    match s {
-        Style::Tank => pick(lang, "Tank", "الخزان"),
-        Style::Poster => pick(lang, "Poster", "الملصق"),
-    }
-}
-
-pub fn colours(c: Colours, lang: Lang) -> &'static str {
-    match c {
-        Colours::Light => pick(lang, "Light", "فاتح"),
-        Colours::Dark => pick(lang, "Dark", "داكن"),
-        Colours::Carrier => pick(lang, "Carrier", "ألوان الشركة"),
-        Colours::CarrierDark => pick(lang, "Carrier, dark", "الشركة، داكن"),
-    }
-}
-
-pub fn size(s: Size, lang: Lang) -> &'static str {
-    match s {
-        Size::Small => pick(lang, "Small", "صغير"),
-        Size::Medium => pick(lang, "Medium", "متوسط"),
-        Size::Large => pick(lang, "Large", "كبير"),
-        Size::Circle => pick(lang, "Lock Screen, round", "شاشة القفل، دائري"),
-        Size::Rectangle => pick(lang, "Lock Screen, wide", "شاشة القفل، عريض"),
-        Size::W2x2 => "2 × 2",
-        Size::W4x1 => "4 × 1",
-        Size::W4x2 => "4 × 2",
-        Size::W4x3 => "4 × 3",
-    }
-}
-
-/// "Usage, 7 days".
-pub fn about(s: Show, b: By, lang: Lang) -> String {
-    match s {
-        Show::Quota => show(s, lang).to_string(),
-        Show::Usage => format!("{}{}{}", show(s, lang), pick(lang, ", ", "، "), by(b, lang)),
-    }
-}
-
-/// When a phone last fetched it: "Fetched 5 min ago".
-pub fn fetched_ago(ago: &str, lang: Lang) -> String {
-    if lang == Lang::Ar { format!("جُلب منذ {ago}") } else { format!("Fetched {ago} ago") }
-}
-
-/// What to do on the phone, in order.
-pub fn phone_steps(size: Size, name: &str, local: bool, lang: Lang) -> Vec<String> {
-    let ar = lang == Lang::Ar;
-    if size.is_android() {
-        let cells = self::size(size, lang);
-        return if ar {
-            vec![
-                "ثبّت Scriptable for Android على الهاتف من موقعه. هو مجاني ومفتوح المصدر.".into(),
-                "أرسل السكربت إلى هاتفك، في رسالة إلى نفسك مثلًا، وانسخه هناك.".into(),
-                "في التطبيق أنشئ سكربت جديدًا، والصقه، ثم شغّله مرة لتتأكد من ظهور الويدجت.".into(),
-                format!("اضغط مطولًا على الشاشة الرئيسية، وأضف ويدجت التطبيق بمساحة {cells}، واختر له هذا السكربت."),
-            ]
-        } else {
-            vec![
-                "Install Scriptable for Android on the phone, from its website. It's free and open source.".into(),
-                "Send the script to your phone, in a message to yourself for example, and copy it there.".into(),
-                "In the app, make a new script, paste, and run it once to see the widget.".into(),
-                format!("Touch and hold the Home Screen, add the app's widget at {cells}, and choose this script for it."),
-            ]
-        };
-    }
-    let mut steps: Vec<String> = Vec::new();
-    if ar {
-        steps.push("نزّل Scriptable على الآيفون من App Store. هو مجاني.".into());
-        steps.push("أرسل السكربت إلى هاتفك، في رسالة إلى نفسك مثلًا، وانسخه هناك.".into());
-        steps.push(format!("في Scriptable اضغط +، والصقه، وسمّه \"{name}\". ثم شغّله مرة لتتأكد من ظهور الويدجت."));
-        if local {
-            steps.push("عندما يطلب الآيفون السماح لـ Scriptable بالوصول إلى الشبكة المحلية، اضغط \"سماح\".".into());
-        }
-        if size.is_lock_screen() {
-            steps.push("اضغط مطولًا على شاشة القفل، ثم \"تخصيص\"، ثم شاشة القفل، وأضف ويدجت Scriptable في المكان أسفل الساعة.".into());
-        } else {
-            steps.push(format!("اضغط مطولًا على الشاشة الرئيسية، ثم \"تعديل\"، ثم أضف ويدجت، واختر Scriptable بالحجم {}.", self::size(size, lang)));
-        }
-        steps.push(format!("اضغط على الويدجت وأنت في وضع التعديل، وفي خانة Script اختر \"{name}\"."));
-    } else {
-        steps.push("Get Scriptable from the App Store on your iPhone. It's free.".into());
-        steps.push("Send the script to your phone, in a message to yourself for example, and copy it there.".into());
-        steps.push(format!("In Scriptable, tap +, paste, and name it \"{name}\". Run it once to see the widget."));
-        if local {
-            steps.push("When the iPhone asks to let Scriptable find devices on your local network, allow it.".into());
-        }
-        if size.is_lock_screen() {
-            steps.push("Touch and hold the Lock Screen, tap Customize, then Lock Screen, and add Scriptable's widget in the space below the clock.".into());
-        } else {
-            steps.push(format!("Touch and hold the Home Screen, tap Edit, then Add Widget, and pick Scriptable in {}.", self::size(size, lang)));
-        }
-        steps.push(format!("Tap the widget while you're still editing, and choose \"{name}\" as its Script."));
-    }
-    steps
 }
 
 pub fn key_failed(why: &str, lang: Lang) -> String {

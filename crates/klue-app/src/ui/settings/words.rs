@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Utc};
 use klue_core::store::Lang;
+pub use klue_report::words::ago;
 
 pub struct Words {
     pub general: &'static str,
@@ -1038,19 +1039,6 @@ pub fn connected_text(added: usize, merged: usize, lang: Lang) -> String {
         (true, _) => format!("وصلت خطوط هذا الجهاز إلى الخادم: {added} جديدة و{merged} دُمجت مع خطوط كانت عليه. من الآن تتم التحديثات هناك."),
         (false, 0) => format!("This computer's lines are on the server ({added}). From now on, refreshes happen there."),
         (false, _) => format!("This computer's lines are on the server: {added} new, and {merged} merged with lines it had. From now on, refreshes happen there."),
-    }
-}
-
-/// "5 min", "3 hours", "2 days": how long ago, roughly.
-pub fn ago(d: chrono::Duration, lang: Lang) -> String {
-    use crate::i18n::{Span, count};
-    let mins = d.num_minutes().max(1);
-    if mins < 60 {
-        count(mins, Span::Minute, lang)
-    } else if mins < 48 * 60 {
-        count(mins / 60, Span::Hour, lang)
-    } else {
-        count(mins / (24 * 60), Span::Day, lang)
     }
 }
 

@@ -10,6 +10,7 @@ mod palette;
 mod pen;
 mod poster;
 mod tank;
+pub mod words;
 
 use klue_core::{
     store::Account,
@@ -21,7 +22,7 @@ use self::{
     pen::{Pen, stroke, text, width},
     tank::Place,
 };
-use crate::{Look, svg::Align, words};
+use crate::{Look, svg::Align, words::{ar, pick}};
 
 /// The corners a Home Screen widget gets on an iPhone, for previews.
 pub const CORNER: f32 = 22.0;
@@ -40,7 +41,7 @@ pub fn svg(widget: &Widget, lines: &[&Account], look: &Look, corner: f32) -> Opt
     let lines: Vec<Account> = lines.iter().take(MOST_LINES).map(|a| a.consolidated().unwrap_or_else(|| (*a).clone())).collect();
     let first = lines.first()?;
     let (w, h) = widget.size.points();
-    let mut c = Pen::new(w, h, words::ar(look.lang));
+    let mut c = Pen::new(w, h, ar(look.lang));
     let several = widget.show == Show::Quota && lines.len() > 1;
     if several && widget.size.takes_several() {
         match widget.style {
@@ -49,7 +50,7 @@ pub fn svg(widget: &Widget, lines: &[&Account], look: &Look, corner: f32) -> Opt
         }
     } else if several {
         // Only the large sizes have room.
-        note(&mut c, None, widget, words::pick(look.lang, "Several lines need the large size", "عدة خطوط تحتاج المقاس الكبير"));
+        note(&mut c, None, widget, pick(look.lang, "Several lines need the large size", "عدة خطوط تحتاج المقاس الكبير"));
     } else {
         match (Quota::of(first, look), widget.show) {
             (Some(q), Show::Quota) if widget.size.is_lock_screen() => lock::quota(&mut c, &q, widget.style, widget.size),
@@ -71,9 +72,28 @@ pub fn svg(widget: &Widget, lines: &[&Account], look: &Look, corner: f32) -> Opt
     Some(c.finish(corner))
 }
 
-/// A PNG of the widget, `scale` pixels to the point.
-pub fn png(widget: &Widget, lines: &[&Account], look: &Look, scale: f32) -> Option<Vec<u8>> {
-    crate::png(&svg(widget, lines, look, corner(widget.size))?, scale)
+/// A PNG of the widget, `scale` pixels to the point, its corners as round as `corner` says.
+pub fn png(widget: &Widget, lines: &[&Account], look: &Look, corner: f32, scale: f32) -> Option<Vec<u8>> {
+    crate::png(&svg(widget, lines, look, corner)?, scale)
+}
+
+/// The widget on a phone's wallpaper, as a PNG with nothing see-through, for where there's
+/// no phone around it. The Lock Screen's are shown larger than life.
+pub fn preview(widget: &Widget, lines: &[&Account], look: &Look, scale: f32) -> Option<Vec<u8>> {
+    let corner = if widget.size.is_android() || widget.size.is_lock_screen() { corner(widget.size) } else { CORNER };
+    let inner = svg(widget, lines, look, corner)?;
+    let (w, h) = widget.size.points();
+    let zoom = if widget.size.is_lock_screen() { 1.8 } else { 1.0 };
+    let (width, height) = (400.0, if h > 230.0 { 420.0 } else { 260.0 });
+    let inner = inner.replacen(
+        &format!(r#"width="{w}" height="{h}""#),
+        &format!(r#"x="{}" y="{}" width="{}" height="{}""#, (width - w * zoom) / 2.0, (height - h * zoom) / 2.0, w * zoom, h * zoom),
+        1,
+    );
+    let on_wall = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><defs><linearGradient id="sky" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#6E7D9C"/><stop offset="1" stop-color="#363F5A"/></linearGradient></defs><rect width="{width}" height="{height}" fill="url(#sky)"/>{inner}</svg>"##
+    );
+    crate::png(&on_wall, scale)
 }
 
 /// The widget's own pixels, for the app to show: width, height, and red, green, blue and
@@ -86,7 +106,7 @@ pub fn pixels(widget: &Widget, lines: &[&Account], look: &Look, corner: f32, sca
 
 /// A line that hasn't been refreshed yet.
 fn nothing_yet(c: &mut Pen, line: &Account, widget: &Widget) {
-    note(c, Some(line), widget, words::pick(widget.lang, "Not refreshed yet", "لم يُحدّث بعد"));
+    note(c, Some(line), widget, pick(widget.lang, "Not refreshed yet", "لم يُحدّث بعد"));
 }
 
 /// A few words in place of figures.

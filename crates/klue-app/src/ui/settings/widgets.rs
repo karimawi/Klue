@@ -67,7 +67,8 @@ fn row<'a>(ctx: &Ctx<'a>, f: &'a SettingsForm, key: &'a SubKey) -> El<'a> {
         facts.push(widgets::words::colours(widget.look, ctx.lang).to_string());
     }
     let who = column![ctx.semi(key.name.clone(), 13.5), ctx.muted(facts.join(" · "), 12.0), ctx.muted(fetched, 12.0)].spacing(2).width(Length::Fill).align_x(ctx.start());
-    let script = button(ctx.row(vec![ctx.icon(Icon::FileText, 13.0, p.tx), ctx.text(w.script, 12.0, Weight::Semibold, p.tx).into()]).spacing(6))
+    let again = if widget.size.is_android() { w.link } else { w.script };
+    let script = button(ctx.row(vec![ctx.icon(Icon::FileText, 13.0, p.tx), ctx.text(again, 12.0, Weight::Semibold, p.tx).into()]).spacing(6))
         .padding([5, 10])
         .style(theme::outline(p, 7.0))
         .on_press(Message::OpenModal(ModalKind::WidgetAgain(Box::new(key.clone()))));
