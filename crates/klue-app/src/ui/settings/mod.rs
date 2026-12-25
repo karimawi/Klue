@@ -625,7 +625,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
 }
 
 /// A link as a QR code, dark on white, to scan with a phone.
-fn qr(text: &str) -> Option<iced::widget::svg::Handle> {
+pub fn qr(text: &str) -> Option<iced::widget::svg::Handle> {
     use qrcode::render::svg;
     let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
     let image = code.render::<svg::Color>().min_dimensions(200, 200).dark_color(svg::Color("#111111")).light_color(svg::Color("#ffffff")).build();

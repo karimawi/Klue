@@ -89,7 +89,10 @@ pub fn phone_steps(size: Size, name: &str, local: bool, own_certificate: bool, f
         let cells = self::size(size, lang);
         step("Install Better URL Image Widget from Google Play. It's free.".into(), "ثبّت Better URL Image Widget من Google Play. هو مجاني.".into());
         match from {
-            From::Computer => step("Send the link to your phone, in a message to yourself for example, and copy it there.".into(), "أرسل الرابط إلى هاتفك، في رسالة إلى نفسك مثلًا، وانسخه هناك.".into()),
+            From::Computer => step(
+                "Get the link to your phone: scan its QR code, or send the link to yourself. Copy it there.".into(),
+                "انقل الرابط إلى هاتفك: امسح رمز QR الخاص به، أو أرسل الرابط إلى نفسك. ثم انسخه هناك.".into(),
+            ),
             From::Chat => step("Copy the link with the button below.".into(), "انسخ الرابط بالزر بالأسفل.".into()),
         }
         step(

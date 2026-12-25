@@ -13,7 +13,7 @@ Click the widget button at the top of a line or of a Home tab, or go to **Settin
 1. **What it shows:** iPhone or Android, remaining quota or usage, and which lines.
 2. **Look:** the style, the colors, the size and the language.
 3. **Connection:** the server's address, as the phone reaches it. Klue checks that your server answers there.
-4. **Your phone:** copy the script (on Android, the link), and follow the steps. The page says so when your phone has fetched the widget.
+4. **Your phone:** copy the script (on Android, copy the link or scan its QR code), and follow the steps. The page says so when your phone has fetched the widget.
 
 Settings → Widgets lists the ones you've made and when each was last fetched. **Script** or **Link** gives you a widget's again, and **Revoke** stops it.
 
@@ -59,7 +59,7 @@ One script works at every size: the widget takes the size you add. The script as
 
 The wizard gives you a link for [Better URL Image Widget](https://play.google.com/store/apps/details?id=com.yktp.betterurlimagewidget), which is free on Google Play and shows the picture at a link.
 
-1. Get the link to the phone: send it to yourself, and copy it there. From the Telegram bot, press **Copy the link**.
+1. Get the link to the phone: press **Show QR code** and scan it, or send the link to yourself. Copy it there rather than opening it. From the Telegram bot, press **Copy the link**.
 2. Touch and hold the Home Screen, open **Widgets**, and add Better URL Image Widget. It opens its settings.
 3. Set these:
 
@@ -76,7 +76,7 @@ The wizard gives you a link for [Better URL Image Widget](https://play.google.co
 
 If the corners show as a square around the widget, add it again with `&corner=0` at the end of the link: the picture then fills its corners, for Android to round.
 
-The link has the widget's key in it, so anyone who has it can see the widget. If it gets out, revoke the widget in Settings → Widgets.
+The QR code and the link have the widget's key in them, so anyone who has one can see the widget. If one gets out, revoke the widget in Settings → Widgets.
 
 ### Other apps
 

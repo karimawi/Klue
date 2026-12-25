@@ -137,6 +137,7 @@ pub enum Icon {
     WifiOff,
     Heart,
     Widgets,
+    Qr,
 }
 
 const fn source(icon: Icon) -> &'static str {
@@ -193,10 +194,11 @@ const fn source(icon: Icon) -> &'static str {
         Icon::WifiOff => r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></svg>"##,
         Icon::Heart => r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>"##,
         Icon::Widgets => r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="18" height="7" x="3" y="14" rx="1.5"/></svg>"##,
+        Icon::Qr => r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>"##,
     }
 }
 
-const ALL: [Icon; 52] = [
+const ALL: [Icon; 53] = [
     Icon::Refresh,
     Icon::Pencil,
     Icon::Bell,
@@ -249,6 +251,7 @@ const ALL: [Icon; 52] = [
     Icon::WifiOff,
     Icon::Heart,
     Icon::Widgets,
+    Icon::Qr,
 ];
 
 static HANDLES: LazyLock<Vec<(Icon, svg::Handle)>> =

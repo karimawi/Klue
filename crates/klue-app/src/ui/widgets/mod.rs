@@ -10,7 +10,7 @@ use iced::{
     Alignment, Background, Color, Degrees, Length, Task,
     font::Weight,
     gradient,
-    widget::{Space, button, column, container, image, row, scrollable, stack},
+    widget::{Space, button, column, container, image, row, scrollable, stack, svg},
 };
 use klue_client::Answers;
 use klue_core::{
@@ -83,6 +83,8 @@ pub struct Wizard {
     /// The last preview shown, kept up until the next one is drawn.
     last: Option<Widget>,
     copied: Option<&'static str>,
+    /// The link as a QR code, while it's shown: the widget's key is in it.
+    qr: Option<svg::Handle>,
     saved: Option<Result<String, String>>,
 }
 
@@ -153,6 +155,8 @@ pub enum Msg {
     Make(bool),
     Made(Result<(Box<SubKey>, bool, String), Problem>),
     Copy(&'static str),
+    /// Shows the link's QR code, or hides it.
+    Qr,
     Save,
     Saved(Option<Result<String, String>>),
     /// Whether the phone has fetched the widget yet.
@@ -200,7 +204,7 @@ impl Wizard {
 
     fn at(step: Step, widget: Widget, made: Option<SubKey>) -> Self {
         let address = server::current().map(|s| s.link().address).unwrap_or_default();
-        Self { step, widget, address, phase: Phase::Ready, made, fetched: Fetched::Unknown, script: None, pictures: Vec::new(), data: 0, last: None, copied: None, saved: None }
+        Self { step, widget, address, phase: Phase::Ready, made, fetched: Fetched::Unknown, script: None, pictures: Vec::new(), data: 0, last: None, copied: None, qr: None, saved: None }
     }
 
     fn busy(&self) -> bool {
@@ -357,6 +361,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         Msg::Back if !w.busy() && step > Step::Shows => {
             w.step = STEPS[step as usize - 1];
             w.phase = Phase::Ready;
+            w.qr = None;
         }
         Msg::Address(text) if !w.busy() => {
             w.address = text;
@@ -373,6 +378,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
                 w.made = Some(*key);
                 w.phase = Phase::Ready;
                 w.copied = None;
+                w.qr = None;
                 w.saved = None;
                 w.step = Step::Phone;
             }
@@ -387,6 +393,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
             };
             return iced::clipboard::write(text);
         }
+        Msg::Qr => w.qr = if w.qr.is_some() { None } else { w.script.as_ref().and_then(|s| settings::qr(&s.link)) },
         Msg::Save => {
             let Some(script) = &w.script else { return Task::none() };
             let text = script.text.clone();
@@ -796,12 +803,21 @@ fn phone<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
         .style(theme::primary(p))
         .on_press(wrap(Msg::Copy(what)));
     let mut buttons = vec![copy.into()];
-    if !android {
+    if android {
+        let says = ctx.text(if w.qr.is_some() { s.hide_qr } else { s.show_qr }, 14.0, Weight::ExtraBold, p.tx);
+        let qr = ctx.row(vec![ctx.icon(Icon::Qr, 15.0, p.tx), says.into()]).spacing(8).align_y(Alignment::Center);
+        buttons.push(button(qr).padding([9, 14]).style(theme::outline(p, 9.0)).on_press(wrap(Msg::Qr)).into());
+    } else {
         buttons.push(ctx.outline(s.save_script, Some(wrap(Msg::Save))).into());
     }
     buttons.push(link(ctx, s.get_app, app));
     let buttons = ctx.row(buttons).spacing(8).align_y(Alignment::Center);
     let mut top = column![ctx.semi(if android { s.ready_link } else { s.ready }, 13.5), gap(12.0), buttons].align_x(ctx.start()).width(Length::Fill);
+    if let Some(code) = &w.qr {
+        let code = container(svg(code.clone()).width(168).height(168)).padding(6).style(move |_| theme::outlined(Color::WHITE, p.dv, 10.0));
+        let hint = container(ctx.muted(s.qr_hint, 12.5).line_height(1.5)).width(Length::Fill).align_x(ctx.start());
+        top = top.push(gap(14.0)).push(ctx.row(vec![code.into(), hint.into()]).spacing(16).align_y(Alignment::Center));
+    }
     match &w.saved {
         Some(Ok(path)) => top = top.push(gap(8.0)).push(ctx.text(words::script_saved(path, ctx.lang), 12.5, Weight::Semibold, OK)),
         Some(Err(e)) => top = top.push(gap(8.0)).push(ctx.text(e.clone(), 12.5, Weight::Semibold, p.danger)),
