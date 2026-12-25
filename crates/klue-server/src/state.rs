@@ -4,7 +4,7 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Mutex, RwLock},
+    sync::{Arc, Mutex, OnceLock, RwLock},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
@@ -16,7 +16,7 @@ use klue_engine::{
 };
 use tokio::sync::{broadcast, oneshot};
 
-use crate::{devices::Devices, keys::Keys, sync::Tracker, vault::Vault};
+use crate::{devices::Devices, keys::Keys, sync::Tracker, tls::Certificates, vault::Vault};
 
 const SETTINGS_FILE: &str = "server.json";
 /// How long a captcha waits for someone to type it.
@@ -38,6 +38,11 @@ pub struct State {
     pub secret: RwLock<String>,
     pub started_at: DateTime<Utc>,
     pub data_dir: PathBuf,
+    /// Where an app with the server's own key last reached it, as [`klue_engine::script::address`]
+    /// writes it: the address a phone may use too.
+    pub reached_at: RwLock<Option<String>>,
+    /// What HTTPS answers with, once it's up.
+    pub certificates: OnceLock<Arc<Certificates>>,
     /// Set when the server is stopping: event streams end, so they don't hold it up.
     pub closing: tokio::sync::watch::Sender<bool>,
 }
@@ -61,6 +66,8 @@ impl State {
             secret: RwLock::new(secret),
             started_at: Utc::now(),
             data_dir,
+            reached_at: RwLock::new(None),
+            certificates: OnceLock::new(),
             closing: tokio::sync::watch::channel(false).0,
         });
         state.apply_proxy();

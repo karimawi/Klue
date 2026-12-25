@@ -220,19 +220,20 @@ klue-cli with a sub key shows its lines and their statistics, and refreshes them
 
 ### Widgets
 
-[Widgets](widgets.md) for a phone's Home Screen, as the wizard in the app makes them: `make` gives the widget a key of its own and prints the script to paste into the phone's app.
+[Widgets](widgets.md) for a phone's Home Screen, as the wizard in the app makes them: `make` gives the widget a key of its own and prints what to paste into the phone's app: the script for an iPhone's sizes, the link for Android's.
 
 ```sh
 klue-cli widgets                                           # the widgets, and when each was last fetched
 klue-cli widgets make home                                 # remaining quota: tank, in the carrier's colors
 klue-cli widgets make home mom 5532 --size large --style poster -o klue-widget.js
 klue-cli widgets make mom --usage week --look dark --lang ar
+klue-cli widgets make home --size 4x2                      # Android: the link, for Better URL Image Widget
 klue-cli widgets preview home --look carrier-dark -o widget.png   # a picture of it, without making one
-klue-cli widgets script Mom                                # prints a widget's script again
+klue-cli widgets script Mom                                # prints a widget's script or link again
 klue-cli widgets remove Mom                                # the phone gets no more pictures
 ```
 
-`--phone-address` is where the phone reaches the server, if that isn't the address klue-cli uses: `klue.example.com`, or a whole `https://` link behind a reverse proxy. `preview` works without a server, too. The rest needs Klue Server 0.9 or later and the server's own key.
+`--phone-address` is where the phone reaches the server, if that isn't the address klue-cli uses: `klue.example.com`, or a whole `https://` link behind a reverse proxy. `--link` gives the link for an iPhone's sizes too, and `--json` gives both. `preview` works without a server, too. The rest needs Klue Server 0.9 or later and the server's own key.
 
 ### klue-cli's own key
 

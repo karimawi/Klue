@@ -50,12 +50,17 @@ pub fn address(text: &str) -> Option<String> {
     Some(format!("https://{name}{port}{}{path}", if path.is_empty() { "" } else { "/" }))
 }
 
+/// The name or number in an address from [`address`].
+pub fn host(address: &str) -> &str {
+    let host = address.trim_start_matches("https://").split('/').next().unwrap_or_default();
+    let host = if host.ends_with(']') { host } else { host.rsplit_once(':').map_or(host, |(h, _)| h) };
+    host.trim_matches(['[', ']'])
+}
+
 /// Whether an address from [`address`] works on the same network alone: this computer, or a
 /// home's own numbers.
 pub fn is_local(address: &str) -> bool {
-    let host = address.trim_start_matches("https://").split('/').next().unwrap_or_default();
-    let host = if host.ends_with(']') { host } else { host.rsplit_once(':').map_or(host, |(h, _)| h) };
-    let host = host.trim_matches(['[', ']']);
+    let host = host(address);
     match host.parse::<std::net::IpAddr>() {
         // A VPN such as Tailscale hands out 100.64.0.0/10: it works wherever the VPN does.
         Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
@@ -72,6 +77,18 @@ impl Script<'_> {
         // On one line of a comment, whatever a line is called.
         let title: String = format!("Klue: {lines}, {what}").chars().map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '{' | '}') { ' ' } else { c }).collect();
         title
+    }
+
+    /// The script's file, named after it.
+    pub fn file_name(&self) -> String {
+        let plain: String = self.title().chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { ' ' } else { c }).collect();
+        format!("{}.js", plain.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
+    /// The picture's own link, for apps that show one from a link. The key says what the
+    /// widget shows.
+    pub fn link(&self) -> String {
+        format!("{}/widget.png?key={}", self.address, self.key)
     }
 
     pub fn text(&self) -> String {
@@ -136,7 +153,10 @@ mod tests {
     fn a_script_has_every_choice_in_it() {
         let widget = Widget { lines: vec!["a-1".into(), "b-2".into()], show: Show::Usage, by: By::Week, style: Style::Poster, look: Colours::CarrierDark, size: Size::Large, lang: Lang::Ar };
         let names = ["Home \"net\"\nalert(1)".to_string(), "ماما".to_string()];
-        let script = Script { widget: &widget, names: &names, address: "https://203.0.113.7:8443", key: "k3y", own_certificate: true }.text();
+        let script = Script { widget: &widget, names: &names, address: "https://203.0.113.7:8443", key: "k3y", own_certificate: true };
+        assert_eq!(script.link(), "https://203.0.113.7:8443/widget.png?key=k3y");
+        assert_eq!(script.file_name(), "Klue Home net alert(1), ماما, usage.js");
+        let script = script.text();
         for says in [
             "// Klue: Home \"net\" alert(1), ماما, usage\n",
             "  server: \"https://203.0.113.7:8443\", //",

@@ -9,6 +9,7 @@ use klue_core::{
     widget::By,
 };
 
+use super::pen::width;
 use crate::{
     Look,
     chart::{self, Period},
@@ -59,6 +60,9 @@ pub(super) struct Quota {
     pub money_label: &'static str,
     /// The money where it stands alone: "Owed 70.00 EGP". When it isn't known, the renewal.
     pub money_alone: String,
+    /// The same where that doesn't fit: "Owed 70.00", or a balance in whole pounds from a
+    /// thousand up.
+    money_short: String,
     /// "Renews 5 Dec".
     pub renews: String,
     renews_on: Option<String>,
@@ -74,7 +78,8 @@ pub(super) struct Quota {
     /// The line at the bottom: the renewal, or what's wrong.
     pub foot: String,
     pub mark: Option<Mark>,
-    /// Drawn in the warning colours.
+    /// Below one of the line's alert limits: drawn in the warning colours, as in the app.
+    /// What else is wrong is said in words, with a sign.
     pub low: bool,
     pub ended: bool,
     /// The internet won't work until its landline is back. Said even where there's no room
@@ -217,11 +222,10 @@ impl Quota {
         let early = runs_out.filter(|out| renews.is_none_or(|r| r - *out >= Duration::hours(24)));
         let mut mark = None;
         let mut foot = renews_text.clone();
-        let mut low = account.alert_for(b, true).is_triggered(b);
+        let low = account.alert_for(b, true).is_triggered(b);
         let mut warn = |text: String| {
             foot = text;
             mark = Some(Mark::Warning);
-            low = true;
         };
         let stopped = usage.landline_stopped().filter(|_| !expired && !gone);
         if expired {
@@ -266,6 +270,11 @@ impl Quota {
                 (Some(m), Some(_)) => format!("{money_label} {m}"),
                 (Some(m), None) => m.clone(),
                 (None, _) => renews_text.clone(),
+            },
+            money_short: match (owed, usage.balance_egp) {
+                (Some(v), _) => format!("{money_label} {}", format::money(v)),
+                (None, Some(v)) => with_unit(v, Unit::Egp, lang),
+                (None, None) => renews_text.clone(),
             },
             money,
             money_label,
@@ -321,6 +330,33 @@ impl Quota {
     /// The money where it stands alone, or what stops the internet instead.
     pub fn alone(&self) -> &str {
         if self.stopped { &self.foot } else { &self.money_alone }
+    }
+
+    /// The money on a row `room` wide that ends with the days to the renewal: what it says,
+    /// its size up to 12, and whether the days fit after it.
+    pub fn money_and_days(&self, room: f32) -> (&str, f32, bool) {
+        let days = if self.days_short.is_empty() { 0.0 } else { width(&self.days_short, 11.5, 600) + 7.0 };
+        for says in [&self.money_alone, &self.money_short] {
+            if let Some(size) = [12.0, 11.5, 11.0].into_iter().find(|s| width(says, *s, 750) + days <= room) {
+                return (says, size, true);
+            }
+        }
+        (&self.money_alone, 12.0, false)
+    }
+
+    /// The parts' amounts for a row `room` wide with `apart` between them, each with its
+    /// colour, and their size, up to `most`. Three, or as many as fit with the rest added up
+    /// in the last, after a plus if `plus`.
+    pub fn amounts(&self, room: f32, most: f32, apart: f32, plus: bool) -> (Vec<(usize, String)>, f32) {
+        let row = |count| -> Vec<(usize, String)> { self.rows(count).into_iter().map(|r| (r.shade, format!("{}{}", if plus && r.total.is_none() { "+" } else { "" }, r.left))).collect() };
+        for count in [3, 2] {
+            let row = row(count);
+            let fits = |size: &f32| row.iter().map(|(_, says)| 10.5 + width(says, *size, 650) + apart).sum::<f32>() - apart <= room;
+            if let Some(size) = [most, 11.0].into_iter().find(fits) {
+                return (row, size);
+            }
+        }
+        (row(1), 11.0)
     }
 
     /// "of 140", beside a row's amount.

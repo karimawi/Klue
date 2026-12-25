@@ -8,7 +8,7 @@ use klue_core::{
     Bundle, BundleKind, BundleState, Carrier, Fee, FetchError, Landline, LandlineState, LineType, Unit,
     history::History,
     stats::{Day, Ledger, local_date},
-    store::{Clock, Lang},
+    store::{BundleAlert, Clock, Lang, ThresholdMode},
     widget::{By, Colours, Show, Size, Style, Widget},
 };
 
@@ -339,6 +339,28 @@ fn whats_wrong_is_said() {
     assert!(small("new", &new)[0].contains("Not refreshed"));
 }
 
+/// The warning colours are for the alert limits, as in the app: running out before the renewal
+/// is only said.
+#[test]
+fn only_an_alert_limit_changes_the_colours() {
+    // Half gone in four days.
+    let fast = Made { started: 4, renews: 26, ..HOME }.line(Lang::En);
+    let mut limited = fast.clone();
+    let main = limited.main_bundle().unwrap().key.clone();
+    limited.alerts.bundles.insert(main, BundleAlert { enabled: true, value: 60.0, mode: ThresholdMode::Percent, more: Vec::new() });
+    let mut stopped = HOME.line(Lang::En);
+    stopped.usage.as_mut().unwrap().landline = Some(Landline { state: LandlineState::Ended, package: None, package_ar: None, renews_at: None, recharge: None });
+    for look in Colours::ALL {
+        let p = palette::tank(Carrier::We, *look);
+        for (name, line, says, low) in [("fast", &fast, ">Runs out ", false), ("limited", &limited, ">Runs out ", true), ("stopped", &stopped, ">Renew WE Ardy<", false)] {
+            let svg = draw(&format!("colours-{name}-{}", look.id()), &Widget { look: *look, ..Default::default() }, &[line]);
+            assert!(svg.contains(says), "{name}");
+            assert_eq!(svg.contains(p.low[0]), low, "{name} {}", look.id());
+            assert!(low || svg.contains(p.layers[0]), "{name} {}", look.id());
+        }
+    }
+}
+
 #[test]
 fn several_lines_share_a_large_widget() {
     let lines: Vec<Account> = [HOME, MOM, DAD, SHOP, GIFTS, HOME, MOM].iter().map(|m| m.line(Lang::En)).collect();
@@ -411,4 +433,126 @@ fn timing() {
         crate::draw(&s, 2.0).unwrap();
         println!("{} {:?} {:?}", called(&widget), svg, at.elapsed() - svg);
     }
+}
+
+/// Each text in a picture as it's drawn: its words, its box (left, top, right, bottom), and
+/// the left and right edges of the cell it's in.
+fn texts(svg: &str) -> Vec<(String, [f32; 4], [f32; 2])> {
+    let attribute = |tag: &str, name: &str| tag.split_once(&format!(" {name}=\"")).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value.to_string());
+    let number = |tag: &str, name: &str| attribute(tag, name).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+    let (defs, drawn) = svg.split_once("</defs><g clip-path=\"url(#edge)\">").unwrap();
+    // Where each group moves to, and the edges it's cut at.
+    let mut groups = vec![((0.0, 0.0), [0.0, number(svg, "width")])];
+    let mut out: Vec<(String, [f32; 4], [f32; 2])> = Vec::new();
+    for (tag, rest) in drawn.split('<').skip(1).filter_map(|t| t.split_once('>')) {
+        let ((dx, dy), edges) = groups.last().copied().unwrap_or_default();
+        if tag == "/g" {
+            groups.pop();
+        } else if tag.starts_with("g ") {
+            let to = attribute(tag, "transform").and_then(|t| t.strip_prefix("translate(")?.strip_suffix(')')?.split_once(' ').map(|(x, y)| (x.parse::<f32>().unwrap(), y.parse::<f32>().unwrap())));
+            let cell = attribute(tag, "clip-path").and_then(|c| {
+                let id = c.trim_start_matches("url(#").trim_end_matches(')').to_string();
+                let clip = defs.split_once(&format!("<clipPath id=\"{id}\"><rect width="))?.1.split_once("/>")?.0;
+                clip.trim_start_matches('"').split_once('"')?.0.parse::<f32>().ok()
+            });
+            let at = to.map_or((dx, dy), |(x, y)| (dx + x, dy + y));
+            groups.push((at, cell.map_or(edges, |wide| [at.0, at.0 + wide])));
+        } else if tag.starts_with("text ") {
+            let says: String = rest.replace("&amp;", "&").chars().filter(|c| !matches!(c, '\u{202B}' | '\u{202C}')).collect();
+            let size = number(tag, "font-size");
+            let wide = width(&says, size, number(tag, "font-weight") as u16) + number(tag, "letter-spacing") * says.chars().count() as f32;
+            let x = dx + number(tag, "x") - match attribute(tag, "text-anchor").as_deref() { Some("end") => wide, Some("middle") => wide / 2.0, _ => 0.0 };
+            let y = dy + number(tag, "y");
+            // The tank writes everything twice, once for each ink.
+            let text = (says, [x, y - size * 0.7, x + wide, y + 1.0], edges);
+            if !out.contains(&text) {
+                out.push(text);
+            }
+        }
+    }
+    out
+}
+
+/// Texts that run into each other or out of their cell.
+fn collisions(svg: &str) -> Vec<String> {
+    let all = texts(svg);
+    let mut out = Vec::new();
+    for (i, (says, a, edges)) in all.iter().enumerate() {
+        // A big number starts a little early, for its first digit to line up with what's under it.
+        let early = (a[3] - a[1]) * 0.08;
+        if a[0] < edges[0] - early.max(0.5) || a[2] > edges[1] + 0.5 {
+            out.push(format!("\"{says}\" runs out of its cell"));
+        }
+        for (other, b, _) in &all[..i] {
+            if a[0] < b[2] - 0.5 && b[0] < a[2] - 0.5 && a[1] < b[3] - 0.5 && b[1] < a[3] - 0.5 {
+                out.push(format!("\"{says}\" is on \"{other}\""));
+            }
+        }
+    }
+    out
+}
+
+/// Amounts in the thousands, which take the most room.
+const PHONE: Made = Made {
+    name: ("My phone", "موبايلي"),
+    unit: Unit::Mb,
+    parts: &[("Plus 98", "بلس 98", 1310.0, 5000.0), ("Gift 1", "هدية 1", 820.0, 2500.0), ("Extra 5000", "إضافة 5000", 4750.0, 5000.0)],
+    others: &[],
+    renews: 16,
+    balance: 1023.75,
+    ..MOM
+};
+
+/// Lines with what takes the most room: long amounts, money owed, a sign before the days.
+fn crowded(lang: Lang) -> Vec<Account> {
+    let mut owes = MOM.line(lang);
+    owes.usage.as_mut().unwrap().owed_egp = Some(79.8);
+    let mut old = PHONE.line(lang);
+    old.nickname = Some(if lang == Lang::Ar { "الأستاذ مصطفى حسن علي" } else { "Mostafa Hassan Ali" }.into());
+    old.last_error = Some(FetchError::Network("timed out".into()));
+    vec![HOME.line(lang), PHONE.line(lang), owes, old, GIFTS.line(lang), SHOP.line(lang), DAD.line(lang)]
+}
+
+/// Each line on its own, then among two to six, with nothing on top of anything else.
+fn nothing_collides(style: Style, lang: Lang) {
+    let lines = crowded(lang);
+    for size in Size::ALL {
+        for line in &lines {
+            let widget = Widget { style, size: *size, lang, ..Default::default() };
+            let found = collisions(&super::svg(&widget, &[line], &look(lang), 0.0).unwrap());
+            assert!(found.is_empty(), "{} {size:?} {}: {found:?}", style.id(), line.display_name());
+        }
+    }
+    // The ones that take the most room, in every place.
+    let lines = &lines[1..5];
+    for size in Size::ALL.iter().filter(|s| s.takes_several()) {
+        for count in 2..=6 {
+            for from in 0..lines.len() {
+                let shown: Vec<&Account> = lines.iter().cycle().skip(from).take(count).collect();
+                let widget = Widget { style, size: *size, lang, lines: vec![String::new(); count], ..Default::default() };
+                let found = collisions(&draw(&format!("crowded-{}-{size:?}-{lang:?}-{count}-{from}", style.id()), &widget, &shown));
+                assert!(found.is_empty(), "{} {size:?} {count} lines from {from}: {found:?}", style.id());
+            }
+        }
+    }
+}
+
+#[test]
+fn nothing_collides_in_a_tank() {
+    nothing_collides(Style::Tank, Lang::En);
+}
+
+#[test]
+fn nothing_collides_in_an_arabic_tank() {
+    nothing_collides(Style::Tank, Lang::Ar);
+}
+
+#[test]
+fn nothing_collides_on_a_poster() {
+    nothing_collides(Style::Poster, Lang::En);
+}
+
+#[test]
+fn nothing_collides_on_an_arabic_poster() {
+    nothing_collides(Style::Poster, Lang::Ar);
 }

@@ -41,7 +41,7 @@ KLUE_DATA=/tmp/klue-server cargo run -p klue-server -- key          # the key, f
 cargo test -p klue-engine -p klue-server
 ```
 
-`KLUE_DATA` (`/data` in the image) holds the key, the certificate, the sealed vault and the settings. `KLUE_PORT` changes the port, and `KLUE_ADDRESS` puts the address in the key. `KLUE_TELEGRAM_API` points the bot at a stand-in for Telegram's API, for tests. The daily report follows `TZ`. The image is built from `crates/klue-server/Dockerfile`, from the root of the repository; [server.md](server.md) has the design.
+`KLUE_DATA` (`/data` in the image) holds the key, the certificate the apps pin (`cert.pem`), the one for phones (`phones.pem`), the sealed vault and the settings. `KLUE_PORT` changes the port, and `KLUE_ADDRESS` puts the address in the key. `KLUE_TELEGRAM_API` points the bot at a stand-in for Telegram's API, for tests. The daily report follows `TZ`. The image is built from `crates/klue-server/Dockerfile`, from the root of the repository; [server.md](server.md) has the design.
 
 The app keeps its link to a server in `server.json` next to its data, the changes waiting for it in `server-queue.json`, and the data from before it connected in `klue.before-server.json`.
 

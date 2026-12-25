@@ -12,7 +12,7 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as B64URL};
 use chrono::{DateTime, Utc};
 use klue_core::widget::Widget;
-use klue_engine::remote::{Lines, SubKey, SubKeyRequest};
+use klue_engine::remote::{Lines, MadeIn, SubKey, SubKeyRequest};
 
 /// Who sent a request.
 #[derive(Debug, Clone)]
@@ -20,7 +20,7 @@ pub enum Caller {
     /// The server's own key: everything.
     Owner,
     /// A sub key, as it was when the request came.
-    Sub(SubKey),
+    Sub(Box<SubKey>),
 }
 
 impl Caller {
@@ -88,6 +88,11 @@ impl Keys {
     }
 
     pub fn add(&self, request: SubKeyRequest) -> io::Result<SubKey> {
+        self.add_from(request, None)
+    }
+
+    /// As [`Keys::add`], for a widget made in a Telegram chat.
+    pub fn add_from(&self, request: SubKeyRequest, chat: Option<MadeIn>) -> io::Result<SubKey> {
         let request = widgets_own(request);
         let key = SubKey {
             id: uuid::Uuid::new_v4().simple().to_string(),
@@ -99,6 +104,7 @@ impl Keys {
             generation: 1,
             widget: request.widget,
             fetched_at: None,
+            chat,
         };
         crate::logs::hide(&key.secret);
         self.change_list(|list| list.push(key.clone()))?;

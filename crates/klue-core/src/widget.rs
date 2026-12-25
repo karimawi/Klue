@@ -123,6 +123,20 @@ impl Size {
         matches!(self, Size::Circle | Size::Rectangle)
     }
 
+    /// The nearest size on an Android, or on an iPhone.
+    pub fn on_android(self, android: bool) -> Size {
+        match (self, android) {
+            (Size::Small, true) => Size::W2x2,
+            (Size::Medium, true) => Size::W4x2,
+            (Size::Large, true) => Size::W4x3,
+            (Size::Circle | Size::Rectangle, true) => Size::W4x1,
+            (Size::W2x2, false) => Size::Small,
+            (Size::W4x1 | Size::W4x2, false) => Size::Medium,
+            (Size::W4x3, false) => Size::Large,
+            (size, _) => size,
+        }
+    }
+
     /// Whether several lines fit.
     pub fn takes_several(self) -> bool {
         matches!(self, Size::Large | Size::W4x3)
@@ -211,6 +225,33 @@ impl Widget {
         out
     }
 
+    /// Picks a line, or puts it back: a usage widget has one, and one always stays picked.
+    /// `false` when there's no room for more.
+    pub fn pick(&mut self, id: &str) -> bool {
+        if self.show == Show::Usage {
+            self.lines = vec![id.to_string()];
+        } else if let Some(i) = self.lines.iter().position(|l| l == id) {
+            if self.lines.len() > 1 {
+                self.lines.remove(i);
+            }
+        } else if self.lines.len() < MOST_LINES {
+            self.lines.push(id.to_string());
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Keeps the choices possible: several lines are for what's left, on a large widget.
+    pub fn settle(&mut self) {
+        if self.show == Show::Usage {
+            self.lines.truncate(1);
+        }
+        if self.lines.len() > 1 && !self.size.takes_several() {
+            self.size = if self.size.is_android() { Size::W4x3 } else { Size::Large };
+        }
+    }
+
     /// Whether it shows what's left on more than one line.
     pub fn several(&self) -> bool {
         self.show == Show::Quota && self.lines.len() > 1
@@ -232,6 +273,35 @@ mod tests {
         assert_eq!(read, w);
         w.show = Show::Quota;
         assert!(w.several() && w.options().iter().all(|(o, _)| *o != "by"));
+    }
+
+    #[test]
+    fn choices_stay_possible() {
+        let mut w = Widget { lines: vec!["a".into()], size: Size::Small, ..Widget::default() };
+        assert!(w.pick("b"));
+        w.settle();
+        assert_eq!(w.size, Size::Large);
+        w.size = w.size.on_android(true);
+        assert_eq!(w.size, Size::W4x3);
+        w.show = Show::Usage;
+        w.settle();
+        assert_eq!((w.lines.as_slice(), w.size), (["a".to_string()].as_slice(), Size::W4x3));
+        for size in Size::ALL {
+            assert!(size.on_android(true).is_android() && !size.on_android(false).is_android(), "{size:?}");
+        }
+    }
+
+    #[test]
+    fn lines_are_picked_and_put_back() {
+        let mut w = Widget { lines: vec!["a".into()], ..Widget::default() };
+        assert!(w.pick("a") && w.lines == ["a"]);
+        for id in ["b", "c", "d", "e", "f"] {
+            assert!(w.pick(id));
+        }
+        assert!(!w.pick("g") && w.lines.len() == MOST_LINES);
+        assert!(w.pick("a") && w.lines == ["b", "c", "d", "e", "f"]);
+        w.show = Show::Usage;
+        assert!(w.pick("g") && w.lines == ["g"]);
     }
 
     #[test]

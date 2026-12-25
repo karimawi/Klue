@@ -10,7 +10,7 @@ use iced::{
     Alignment, Background, Color, Degrees, Length, Task,
     font::Weight,
     gradient,
-    widget::{Space, button, column, container, image, row, scrollable, stack},
+    widget::{Space, button, column, container, image, row, scrollable, stack, svg},
 };
 use klue_client::Answers;
 use klue_core::{
@@ -54,7 +54,9 @@ const KEPT: usize = 80;
 const GUIDE: &str = "https://github.com/karimawi/klue/blob/main/docs/widgets.md";
 const SERVER_GUIDE: &str = "https://github.com/karimawi/klue/blob/main/docs/server.md";
 const IPHONE_APP: &str = "https://apps.apple.com/app/scriptable/id1405459188";
-const ANDROID_APP: &str = "https://uuoxz.github.io/Scriptable/";
+const ANDROID_APP: &str = "https://play.google.com/store/apps/details?id=com.yktp.betterurlimagewidget";
+/// What [`Msg::Copy`] copies, beside the script.
+const LINK: &str = "link";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
@@ -81,6 +83,8 @@ pub struct Wizard {
     /// The last preview shown, kept up until the next one is drawn.
     last: Option<Widget>,
     copied: Option<&'static str>,
+    /// The link as a QR code, while it's shown: the widget's key is in it.
+    qr: Option<svg::Handle>,
     saved: Option<Result<String, String>>,
 }
 
@@ -105,6 +109,10 @@ enum Fetched {
 struct Made {
     title: String,
     text: String,
+    /// The script's file.
+    file: String,
+    /// The picture's own link.
+    link: String,
     local: bool,
     /// The server answers with its own certificate there, not one that every phone trusts.
     own_certificate: bool,
@@ -113,6 +121,8 @@ struct Made {
 struct Picture {
     widget: Widget,
     data: u64,
+    /// Pixels to a point.
+    scale: f32,
     handle: Option<image::Handle>,
 }
 
@@ -136,8 +146,8 @@ pub enum Msg {
     Style(Style),
     Colours(Colours),
     Lang(Lang),
-    /// A picture drawn, for these choices and this state of the lines.
-    Drawn(Box<Widget>, u64, Option<(u32, u32, Pixels)>),
+    /// A picture drawn, for these choices, this state of the lines and this scale.
+    Drawn(Box<Widget>, u64, f32, Option<(u32, u32, Pixels)>),
     Next,
     Back,
     Address(String),
@@ -145,6 +155,8 @@ pub enum Msg {
     Make(bool),
     Made(Result<(Box<SubKey>, bool, String), Problem>),
     Copy(&'static str),
+    /// Shows the link's QR code, or hides it.
+    Qr,
     Save,
     Saved(Option<Result<String, String>>),
     /// Whether the phone has fetched the widget yet.
@@ -180,7 +192,7 @@ impl Wizard {
         if widget.lines.is_empty() {
             widget.lines.extend(all_lines(&snap.data).first().map(|a| a.id.clone()));
         }
-        settle(&mut widget);
+        widget.settle();
         Self::at(Step::Shows, widget, None)
     }
 
@@ -192,62 +204,68 @@ impl Wizard {
 
     fn at(step: Step, widget: Widget, made: Option<SubKey>) -> Self {
         let address = server::current().map(|s| s.link().address).unwrap_or_default();
-        Self { step, widget, address, phase: Phase::Ready, made, fetched: Fetched::Unknown, script: None, pictures: Vec::new(), data: 0, last: None, copied: None, saved: None }
+        Self { step, widget, address, phase: Phase::Ready, made, fetched: Fetched::Unknown, script: None, pictures: Vec::new(), data: 0, last: None, copied: None, qr: None, saved: None }
     }
 
     fn busy(&self) -> bool {
         self.phase == Phase::Working
     }
 
-    fn picture(&self, widget: &Widget) -> Option<&Picture> {
+    fn picture(&self, widget: &Widget, scale: f32) -> Option<&Picture> {
         // The newest is last: a line's change has it drawn again.
-        self.pictures.iter().rev().find(|p| &p.widget == widget)
+        self.pictures.iter().rev().find(|p| &p.widget == widget && p.scale == scale)
     }
 
     /// The preview to show: this one, or the last one while it's drawn.
     fn preview(&self) -> Option<(&Widget, &image::Handle)> {
-        let of = |w: &Widget| self.picture(w).and_then(|p| Some((&p.widget, p.handle.as_ref()?)));
+        let of = |w: &Widget| self.picture(w, SCALE).and_then(|p| Some((&p.widget, p.handle.as_ref()?)));
         of(&self.widget).or_else(|| of(self.last.as_ref()?))
     }
 
-    /// Everything on screen: the preview, and on the look step each style and look.
-    fn wanted(&self) -> Vec<Widget> {
-        let mut all = vec![self.widget.clone()];
+    /// Everything on screen, each with its scale: the preview, and on the look step each
+    /// style and look.
+    fn wanted(&self) -> Vec<(Widget, f32)> {
+        let mut all = vec![(self.widget.clone(), SCALE)];
         if self.step == Step::Look {
-            all.extend(Style::ALL.iter().map(|s| thumb(&self.widget, *s, self.widget.look)));
-            all.extend(Colours::ALL.iter().map(|c| thumb(&self.widget, self.widget.style, *c)));
+            let thumbs = Style::ALL.iter().map(|s| style_thumb(&self.widget, *s)).chain(Colours::ALL.iter().map(|c| colours_thumb(&self.widget, *c)));
+            all.extend(thumbs.map(|w| {
+                let scale = thumb_scale(w.size);
+                (w, scale)
+            }));
         }
         all
     }
 }
 
-/// A small widget in this style and look, to pick it by.
-fn thumb(widget: &Widget, style: Style, look: Colours) -> Widget {
-    Widget { lines: widget.lines.iter().take(1).cloned().collect(), style, look, size: Size::Small, ..widget.clone() }
+/// A widget to pick a style or colors by: small, or the Lock Screen's own for its styles.
+fn thumb(widget: &Widget, style: Style, look: Colours, size: Size) -> Widget {
+    Widget { lines: widget.lines.iter().take(1).cloned().collect(), style, look, size, ..widget.clone() }
 }
 
-/// Keeps the choices possible: several lines are for what's left, on a large widget.
-fn settle(w: &mut Widget) {
-    if w.show == Show::Usage {
-        w.lines.truncate(1);
-    }
-    if w.lines.len() > 1 && !w.size.takes_several() {
-        w.size = if w.size.is_android() { Size::W4x3 } else { Size::Large };
+/// What styles are picked by. The Lock Screen's widgets look nothing like the others, so
+/// they're shown as they are.
+fn style_thumb(widget: &Widget, style: Style) -> Widget {
+    thumb(widget, style, widget.look, if widget.size.is_lock_screen() { widget.size } else { Size::Small })
+}
+
+/// What colors are picked by. The Lock Screen has its own, so these are always the Home
+/// Screen's.
+fn colours_thumb(widget: &Widget, look: Colours) -> Widget {
+    thumb(widget, widget.style, look, Size::Small)
+}
+
+/// How wide a thumbnail is shown.
+fn thumb_width(size: Size) -> f32 {
+    match size {
+        Size::Circle => 66.0,
+        Size::Rectangle => 86.0,
+        _ => THUMB,
     }
 }
 
-/// The nearest size on the other kind of phone.
-fn on_phone(size: Size, android: bool) -> Size {
-    match (size, android) {
-        (Size::Small, true) => Size::W2x2,
-        (Size::Medium, true) => Size::W4x2,
-        (Size::Large, true) => Size::W4x3,
-        (Size::Circle | Size::Rectangle, true) => Size::W4x1,
-        (Size::W2x2, false) => Size::Small,
-        (Size::W4x1 | Size::W4x2, false) => Size::Medium,
-        (Size::W4x3, false) => Size::Large,
-        (size, _) => size,
-    }
+/// Drawn at the size it's shown: scaled down from a larger picture, it would come out rough.
+fn thumb_scale(size: Size) -> f32 {
+    SCALE * thumb_width(size) / size.points().0
 }
 
 /// Every line shown, in the order the user put them.
@@ -283,8 +301,8 @@ pub fn draw(app: &mut App) -> Task<Message> {
     let look = Look { lang: settings.lang, clock: settings.clock, now: app.now, server: None, vat_included: settings.vat_included };
     let Modal::Widget(w) = &mut app.modal else { return Task::none() };
     let mut tasks = Vec::new();
-    for (i, widget) in w.wanted().into_iter().enumerate() {
-        if w.picture(&widget).is_some_and(|p| p.data == w.data) {
+    for (widget, scale) in w.wanted() {
+        if w.picture(&widget, scale).is_some_and(|p| p.data == w.data) {
             continue;
         }
         let lines: Vec<Account> = widget.lines.iter().filter_map(|id| app.snap.data.account(id)).cloned().collect();
@@ -292,11 +310,10 @@ pub fn draw(app: &mut App) -> Task<Message> {
             continue;
         }
         // The last one of the same choices stays up meanwhile.
-        let old = w.picture(&widget).and_then(|p| p.handle.clone());
-        w.pictures.retain(|p| p.widget != widget);
-        w.pictures.push(Picture { widget: widget.clone(), data: w.data, handle: old });
+        let old = w.picture(&widget, scale).and_then(|p| p.handle.clone());
+        w.pictures.retain(|p| p.widget != widget || p.scale != scale);
+        w.pictures.push(Picture { widget: widget.clone(), data: w.data, scale, handle: old });
         let (data, look) = (w.data, look.clone());
-        let scale = if i == 0 { SCALE } else { SCALE * THUMB / Size::Small.points().0 };
         tasks.push(Task::perform(
             async move {
                 let drawn = widget.clone();
@@ -307,7 +324,7 @@ pub fn draw(app: &mut App) -> Task<Message> {
                 });
                 (widget, picture.await.ok().flatten())
             },
-            move |(widget, picture)| wrap(Msg::Drawn(Box::new(widget), data, picture)),
+            move |(widget, picture)| wrap(Msg::Drawn(Box::new(widget), data, scale, picture)),
         ));
     }
     if w.pictures.len() > KEPT {
@@ -321,30 +338,20 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
     let Modal::Widget(w) = &mut app.modal else { return Task::none() };
     let step = w.step;
     match msg {
-        Msg::Phone(android) => w.widget.size = on_phone(w.widget.size, android),
+        Msg::Phone(android) => w.widget.size = w.widget.size.on_android(android),
         Msg::Show(show) => w.widget.show = show,
         Msg::By(by) => w.widget.by = by,
         Msg::Line(id) => {
-            let lines = &mut w.widget.lines;
-            if w.widget.show == Show::Usage {
-                *lines = vec![id];
-            } else if let Some(i) = lines.iter().position(|l| *l == id) {
-                // One stays picked.
-                if lines.len() > 1 {
-                    lines.remove(i);
-                }
-            } else if lines.len() < MOST_LINES {
-                lines.push(id);
-            }
+            w.widget.pick(&id);
         }
         Msg::Size(size) if !w.widget.several() || size.takes_several() => w.widget.size = size,
         Msg::Style(style) => w.widget.style = style,
         Msg::Colours(look) => w.widget.look = look,
         Msg::Lang(lang) => w.widget.lang = lang,
-        Msg::Drawn(widget, data, picture) => {
-            if let Some(p) = w.pictures.iter_mut().find(|p| p.widget == *widget && p.data == data) {
+        Msg::Drawn(widget, data, scale, picture) => {
+            if let Some(p) = w.pictures.iter_mut().find(|p| p.widget == *widget && p.data == data && p.scale == scale) {
                 p.handle = picture.map(|(width, height, pixels)| image::Handle::from_rgba(width, height, pixels.0));
-                if *widget == w.widget {
+                if *widget == w.widget && scale == SCALE {
                     w.last = Some(*widget);
                 }
             }
@@ -354,6 +361,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         Msg::Back if !w.busy() && step > Step::Shows => {
             w.step = STEPS[step as usize - 1];
             w.phase = Phase::Ready;
+            w.qr = None;
         }
         Msg::Address(text) if !w.busy() => {
             w.address = text;
@@ -365,11 +373,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
                 crate::console::hide(&key.secret);
                 let names = names(&w.widget, &app.snap.data);
                 let script = Script { widget: &w.widget, names: &names, address: &base, key: &key.secret, own_certificate };
-                w.script = Some(Made { title: script.title(), text: script.text(), local: script::is_local(&base), own_certificate });
+                w.script = Some(Made { title: script.title(), text: script.text(), file: script.file_name(), link: script.link(), local: script::is_local(&base), own_certificate });
                 w.fetched = if w.made.is_some() { Fetched::Unknown } else { Fetched::NotSince(None) };
                 w.made = Some(*key);
                 w.phase = Phase::Ready;
                 w.copied = None;
+                w.qr = None;
                 w.saved = None;
                 w.step = Step::Phone;
             }
@@ -377,13 +386,18 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         },
         Msg::Copy(what) => {
             w.copied = Some(what);
-            let text = if what == settings::UPDATE { what.to_string() } else { w.script.as_ref().map(|s| s.text.clone()).unwrap_or_default() };
+            let text = match (what, &w.script) {
+                (LINK, Some(script)) => script.link.clone(),
+                ("", Some(script)) => script.text.clone(),
+                (command, _) => command.to_string(),
+            };
             return iced::clipboard::write(text);
         }
+        Msg::Qr => w.qr = if w.qr.is_some() { None } else { w.script.as_ref().and_then(|s| settings::qr(&s.link)) },
         Msg::Save => {
             let Some(script) = &w.script else { return Task::none() };
             let text = script.text.clone();
-            let name = format!("{}.js", file_name(&script.title));
+            let name = script.file.clone();
             return Task::perform(
                 async move {
                     let handle = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter("JavaScript", &["js"]).save_file().await?;
@@ -417,7 +431,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Message> {
         }
         _ => return Task::none(),
     }
-    settle(&mut w.widget);
+    w.widget.settle();
     let moved = w.step != step;
     let focus = if moved && w.step == Step::Reach && blocked().is_none() { iced::widget::operation::focus(ADDRESS) } else { Task::none() };
     // A new step starts at its top.
@@ -447,11 +461,6 @@ fn make(w: &mut Wizard, data: &AppData, anyway: bool) -> Task<Message> {
         Ok((Box::new(key), own_certificate, base))
     };
     Task::perform(async move { server::RUNTIME.spawn(work).await.unwrap_or_else(|e| Err(Problem::Address(Error::Unreachable(e.to_string())))) }, |r| wrap(Msg::Made(r)))
-}
-
-/// A line's name as a file can have it.
-fn file_name(title: &str) -> String {
-    title.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// What stands between this computer and a script, whatever the address.
@@ -520,10 +529,7 @@ fn preview<'a>(ctx: &Ctx<'a>, w: &'a Wizard, room: f32) -> El<'a> {
         }
         None => ctx.text(if w.widget.lines.is_empty() { s.pick_a_line } else { s.drawing }, 13.0, Weight::Semibold, Color::from_rgba8(255, 255, 255, 0.9)).into(),
     };
-    let wall = container(inner).center(Length::Fill).style(|_| {
-        let sky = gradient::Linear::new(Degrees(155.0)).add_stop(0.0, Color::from_rgb8(0x6E, 0x7D, 0x9C)).add_stop(1.0, Color::from_rgb8(0x36, 0x3F, 0x5A));
-        container::Style { background: Some(Background::Gradient(sky.into())), ..Default::default() }
-    });
+    let wall = container(inner).center(Length::Fill).style(|_| wallpaper(0.0));
     let caption = ctx
         .row(vec![
             container(ctx.semi(s.preview, 12.5)).width(Length::Fill).align_x(ctx.start()).into(),
@@ -531,6 +537,12 @@ fn preview<'a>(ctx: &Ctx<'a>, w: &'a Wizard, room: f32) -> El<'a> {
         ])
         .align_y(Alignment::Center);
     container(column![wall, container(caption).padding([10, 16]).width(Length::Fill)]).width(PREVIEW).height(Length::Fill).style(move |_| theme::fill(p.sf, 0.0)).into()
+}
+
+/// What's behind a widget on the phone.
+fn wallpaper(radius: f32) -> container::Style {
+    let sky = gradient::Linear::new(Degrees(155.0)).add_stop(0.0, Color::from_rgb8(0x6E, 0x7D, 0x9C)).add_stop(1.0, Color::from_rgb8(0x36, 0x3F, 0x5A));
+    container::Style { background: Some(Background::Gradient(sky.into())), border: theme::border(Color::TRANSPARENT, 0.0, radius), ..Default::default() }
 }
 
 fn foot<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
@@ -552,7 +564,7 @@ fn foot<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
                     items.push(ctx.outline(s.anyway, Some(wrap(Msg::Make(true)))).into());
                 }
                 let ready = !w.busy() && !w.address.trim().is_empty();
-                items.push(ctx.primary(if w.busy() { s.checking } else { s.make_script }, ready.then(|| wrap(Msg::Make(false)))).into());
+                items.push(ctx.primary(if w.busy() { s.checking } else { s.make_it }, ready.then(|| wrap(Msg::Make(false)))).into());
             }
         },
         Step::Phone => items.push(ctx.primary(ctx.s.done, Some(Message::CloseModal)).into()),
@@ -700,36 +712,37 @@ fn look<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
         .spacing(8)
         .into()
     };
-    let lock = now.size.is_lock_screen();
     let size_hint = if several {
         s.several_hint
-    } else if lock {
-        s.lock_hint
     } else if android {
         s.android_size_hint
     } else {
         s.iphone_size_hint
     };
-    // The Lock Screen has colours of its own: these stay in place, out of reach.
     let picture = |widget: Widget, name: &'static str, on: bool, msg: Msg| -> El<'a> {
-        let drawn: El<'a> = match w.picture(&widget).and_then(|p| p.handle.clone()) {
-            Some(handle) => image(handle).width(THUMB).height(THUMB).opacity(if lock { 0.3_f32 } else { 1.0_f32 }).into(),
-            None => Space::new().width(THUMB).height(THUMB).into(),
+        let radius = drawing::CORNER * THUMB / Size::Small.points().0;
+        let (width, height) = widget.size.points();
+        let shown = thumb_width(widget.size);
+        let drawn: El<'a> = match w.picture(&widget, thumb_scale(widget.size)).and_then(|p| p.handle.clone()) {
+            Some(handle) => image(handle).width(shown).height(height * shown / width).into(),
+            None => gap(0.0),
         };
+        // The Lock Screen's are white on nothing, for the wallpaper to show through.
+        let on_wall = widget.size.is_lock_screen();
+        let drawn = container(drawn).center(THUMB).style(move |_| if on_wall { wallpaper(radius) } else { container::Style::default() });
         // A light one still has an edge on a light page.
-        let line = theme::border(ctx.p.dvs, 1.0, drawing::CORNER * THUMB / Size::Small.points().0);
+        let line = theme::border(ctx.p.dvs, 1.0, radius);
         let edge = container(Space::new()).width(THUMB).height(THUMB).style(move |_| container::Style { border: line, ..Default::default() });
-        let drawn = stack([drawn, edge.into()]);
-        let on = on && !lock;
-        let name = ctx.text(name, 12.5, if on { Weight::Semibold } else { Weight::Normal }, if lock { theme::fade(ctx.p.tx, 0.45) } else { ctx.p.tx });
-        choice(ctx, container(column![drawn, name].spacing(8).align_x(Alignment::Center)).center_x(Length::Fill).into(), on, [10, 0], (!lock).then(|| wrap(msg)))
+        let drawn = stack([drawn.into(), edge.into()]);
+        let name = ctx.text(name, 12.5, if on { Weight::Semibold } else { Weight::Normal }, ctx.p.tx);
+        choice(ctx, container(column![drawn, name].spacing(8).align_x(Alignment::Center)).center_x(Length::Fill).into(), on, [10, 0], Some(wrap(msg)))
     };
-    let styles = Style::ALL.iter().map(|&style| picture(thumb(now, style, now.look), words::style(style, lang), now.style == style, Msg::Style(style))).collect();
-    let looks = Colours::ALL.iter().map(|&c| picture(thumb(now, now.style, c), words::colours(c, lang), now.look == c, Msg::Colours(c))).collect();
+    let styles = Style::ALL.iter().map(|&style| picture(style_thumb(now, style), words::style(style, lang), now.style == style, Msg::Style(style))).collect();
+    let looks = Colours::ALL.iter().map(|&c| picture(colours_thumb(now, c), words::colours(c, lang), now.look == c, Msg::Colours(c))).collect();
     let langs = ctx.segmented([(Lang::En, "English"), (Lang::Ar, "العربية")].into_iter().map(|(l, name)| (name.to_string(), now.lang == l, Some(wrap(Msg::Lang(l))))).collect(), 36.0, 13.5);
     column![
         part(ctx, s.style, ctx.row(styles).spacing(8).into(), None),
-        part(ctx, s.colours, ctx.row(looks).spacing(8).into(), None),
+        part(ctx, s.colours, ctx.row(looks).spacing(8).into(), now.size.is_lock_screen().then_some(s.lock_hint)),
         part(ctx, s.size, sizes, Some(size_hint)),
         part(ctx, s.language, langs, None)
     ]
@@ -781,20 +794,36 @@ fn phone<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
     let s = words(ctx.lang);
     let Some(script) = &w.script else { return Space::new().into() };
     let android = w.widget.size.is_android();
-    let copied = w.copied == Some("");
-    let copy = button(ctx.row(vec![ctx.icon(if copied { Icon::Check } else { Icon::Copy }, 15.0, p.on), ctx.text(if copied { settings::words(ctx.lang).copied } else { s.copy_script }, 14.0, Weight::ExtraBold, p.on).into()]).spacing(8).align_y(Alignment::Center))
+    let copied = settings::words(ctx.lang).copied;
+    // Better URL Image Widget takes the picture's link, Scriptable the script.
+    let (what, says, app) = if android { (LINK, s.copy_link, ANDROID_APP) } else { ("", s.copy_script, IPHONE_APP) };
+    let done = w.copied == Some(what);
+    let copy = button(ctx.row(vec![ctx.icon(if done { Icon::Check } else { Icon::Copy }, 15.0, p.on), ctx.text(if done { copied } else { says }, 14.0, Weight::ExtraBold, p.on).into()]).spacing(8).align_y(Alignment::Center))
         .padding([10, 16])
         .style(theme::primary(p))
-        .on_press(wrap(Msg::Copy("")));
-    let app = if android { ANDROID_APP } else { IPHONE_APP };
-    let buttons = ctx.row(vec![copy.into(), ctx.outline(s.save_script, Some(wrap(Msg::Save))).into(), link(ctx, s.get_app, app)]).spacing(8).align_y(Alignment::Center);
-    let mut top = column![ctx.semi(s.ready, 13.5), gap(12.0), buttons].align_x(ctx.start()).width(Length::Fill);
+        .on_press(wrap(Msg::Copy(what)));
+    let mut buttons = vec![copy.into()];
+    if android {
+        let says = ctx.text(if w.qr.is_some() { s.hide_qr } else { s.show_qr }, 14.0, Weight::ExtraBold, p.tx);
+        let qr = ctx.row(vec![ctx.icon(Icon::Qr, 15.0, p.tx), says.into()]).spacing(8).align_y(Alignment::Center);
+        buttons.push(button(qr).padding([9, 14]).style(theme::outline(p, 9.0)).on_press(wrap(Msg::Qr)).into());
+    } else {
+        buttons.push(ctx.outline(s.save_script, Some(wrap(Msg::Save))).into());
+    }
+    buttons.push(link(ctx, s.get_app, app));
+    let buttons = ctx.row(buttons).spacing(8).align_y(Alignment::Center);
+    let mut top = column![ctx.semi(if android { s.ready_link } else { s.ready }, 13.5), gap(12.0), buttons].align_x(ctx.start()).width(Length::Fill);
+    if let Some(code) = &w.qr {
+        let code = container(svg(code.clone()).width(168).height(168)).padding(6).style(move |_| theme::outlined(Color::WHITE, p.dv, 10.0));
+        let hint = container(ctx.muted(s.qr_hint, 12.5).line_height(1.5)).width(Length::Fill).align_x(ctx.start());
+        top = top.push(gap(14.0)).push(ctx.row(vec![code.into(), hint.into()]).spacing(16).align_y(Alignment::Center));
+    }
     match &w.saved {
         Some(Ok(path)) => top = top.push(gap(8.0)).push(ctx.text(words::script_saved(path, ctx.lang), 12.5, Weight::Semibold, OK)),
         Some(Err(e)) => top = top.push(gap(8.0)).push(ctx.text(e.clone(), 12.5, Weight::Semibold, p.danger)),
         None => {}
     }
-    let steps = words::phone_steps(w.widget.size, &script.title, script.local, ctx.lang).into_iter().enumerate().map(|(i, text)| {
+    let steps = words::phone_steps(w.widget.size, &script.title, script.local, script.own_certificate, words::From::Computer, ctx.lang).into_iter().enumerate().map(|(i, text)| {
         let dot = container(ctx.num((i + 1).to_string(), 11.5, Weight::ExtraBold, p.ac_tx)).center(22).style(move |_| theme::fill(theme::fade(p.ac, 0.14), 11.0));
         ctx.row(vec![dot.into(), container(ctx.body(text, 13.0).line_height(1.5)).width(Length::Fill).padding([1, 0]).align_x(ctx.start()).into()]).spacing(11).align_y(Alignment::Start).into()
     });
@@ -809,8 +838,6 @@ fn phone<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
     let mut page = column![top, hline(p.dvs, 1.0), steps, state].spacing(16).width(Length::Fill);
     if !android {
         page = page.push(note(ctx, Icon::Cloud, s.icloud_hint));
-    } else if script.own_certificate {
-        page = page.push(note(ctx, Icon::Info, s.android_certificate));
     }
     page.push(note(ctx, Icon::Key, s.key_note)).push(link(ctx, s.guide, GUIDE)).into()
 }
@@ -820,22 +847,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn choices_stay_possible() {
-        let mut w = Widget { lines: vec!["a".into(), "b".into()], size: Size::Small, ..Widget::default() };
-        settle(&mut w);
-        assert_eq!(w.size, Size::Large);
-        w.size = on_phone(w.size, true);
-        assert_eq!(w.size, Size::W4x3);
-        w.show = Show::Usage;
-        settle(&mut w);
-        assert_eq!((w.lines.as_slice(), w.size), (["a".to_string()].as_slice(), Size::W4x3));
-        for size in Size::ALL {
-            assert!(on_phone(*size, true).is_android() && !on_phone(*size, false).is_android(), "{size:?}");
-        }
-    }
-
-    #[test]
-    fn a_script_can_be_saved_under_its_title() {
-        assert_eq!(file_name("Klue: Home / نت?, usage"), "Klue Home نت , usage");
+    fn lock_screen_styles_are_picked_by_their_own_pictures() {
+        let w = Widget { lines: vec!["a".into()], size: Size::Circle, ..Widget::default() };
+        assert_eq!(style_thumb(&w, Style::Poster), Widget { style: Style::Poster, ..w.clone() });
+        assert_eq!(colours_thumb(&w, Colours::Dark).size, Size::Small);
+        let several = Widget { lines: vec!["a".into(), "b".into()], size: Size::Large, ..w };
+        assert_eq!((style_thumb(&several, Style::Tank).size, style_thumb(&several, Style::Tank).lines.len()), (Size::Small, 1));
     }
 }

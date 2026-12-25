@@ -36,7 +36,7 @@ iced = { version = "0.14", default-features = false, features = ["tiny-skia", "s
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 interprocess = { version = "2.4", features = ["tokio"] }
 notify-rust = "4.19"
-# The QR code for linking a Telegram chat from a phone.
+# The QR codes for linking a Telegram chat and for a widget's link, scanned with a phone.
 qrcode = { version = "0.15", default-features = false, features = ["std", "svg"] }
 # Save and Open dialogs for export files; on Linux through the desktop portal.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }

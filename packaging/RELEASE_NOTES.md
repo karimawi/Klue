@@ -2,15 +2,17 @@ Klue keeps the quota, balance and renewal date of your Egyptian telecom lines in
 
 This is a beta. If something looks off, please open an issue.
 
-## New in 0.9.0
-- Widgets for your phone. Your lines on an iPhone or Android Home Screen, or the iPhone's Lock Screen, drawn by Klue Server: what's left with its add-ons, gifts, balance and renewal, or your usage on a chart, for today, the last 7 days, this cycle, past cycles or months
-- A wizard makes them: the widget button on a line or a Home tab, or Settings → Widgets. Pick the lines, a style (Tank or Poster), light, dark or the carrier's colors, and a size, and a preview of your own lines follows every choice. It ends with a script, everything already set in it, to paste into a free app on the phone: Scriptable on iPhone, or the separate Scriptable for Android. It tells you when your phone has fetched the widget
-- A large widget can show up to six lines at once
-- Each widget has a key of its own that gets its picture and nothing else. Settings → Widgets lists them, gives you a script again, and revokes one at once
-- `klue-cli widgets` makes the same scripts from a terminal, and saves previews
-- WE lines that pay for more than their package, like a router's rent or installment, say so. The recharge is given in two parts, "Recharge 395.00 EGP + 10.00 EGP + taxes", and what the second part is for is listed under the balance with its price and when it's due. Before, Klue counted the package alone
-- Home internet stops when the landline it runs on isn't renewed. When your WE account can see that landline, Klue checks it too, and says "The internet won't work until WE Ardy is renewed" with what to recharge it by. It shows on the line, on Home, in the tray's quick view, on widgets, in the server's messages and reports, and in `klue-cli`. If the landline isn't on your account, WE doesn't let Klue see it
-- Widgets need Klue Server 0.9, and a server has to be on 0.9 to read the two WE changes above: update yours too. "More about widgets", on the wizard's last page, has the steps for each phone and what to do when a widget doesn't show up
+## New in 0.9.1
+- Make widgets in Klue Server's Telegram bot: send /widget, or press the button under a line. It's the app's wizard in one message, with a picture of your own lines that changes with every button, and it ends with the script or the link right on the phone that needs it. Each chat makes widgets of the lines you share with it and no others
+- Widgets on Android from a link. Scriptable for Android was slow and stretched the picture, so the wizard now uses Better URL Image Widget, free on Google Play, with steps for each of its settings. If the corners show, add &corner=0 to the link
+- Get the link to your phone with a QR code: press Show QR code on the wizard's last page and scan it. It stays hidden until you do, since the widget's key is in it
+- Newer iPhones may have refused to connect to Klue Server because its certificate was valid for a century. Phones now get one within Apple's limit, and the server renews it by itself. Your key and the scripts you've made stay the same
+- Lock Screen widgets can be Tank or Poster in the wizard, each shown as it will look, and the colors stay open for the same script on the Home Screen
+- A widget's colors change only when a line drops below one of its alert limits, as in the app. If it's on track to run out before it renews, the widget says so and keeps its colors
+- Text in the smaller widgets no longer overlaps. Long amounts, money you owe and long names each keep to their own space, which showed most at 4 × 3 with several lines
+- `klue-cli widgets` prints the link for Android's sizes, and for an iPhone's with `--link`
+- The widget guide has apps to try on Android, how to put a domain in front of the server, and what to check when a widget works on one iPhone and not on another
+- The bot's wizard, the new certificate and the widgets' pictures come from the server, so update yours to 0.9.1 too
 
 <!-- The app's update dialog stops here. -->
 

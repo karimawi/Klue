@@ -30,6 +30,13 @@ the certificate's fingerprint, so the app checks it's talking to this server and
 even over a bare IP address. Anyone with the key can use the server, so it's treated like a
 password: `klue-server new-key` makes a new one, and every device has to be given it again.
 
+That certificate never changes, so it's valid for a century, and Apple's devices refuse any
+that lasts longer than 825 days or isn't marked for servers. Phones and browsers therefore
+get a second one, valid for a little over a year, which the server makes again two months
+before it runs out. It names the address in `KLUE_ADDRESS`, when there is one. The server
+tells them from Klue's apps by the list of HTTP versions they send as they connect, which
+the apps leave out.
+
 ## Updating
 
 Everything the server keeps is in `/data`: its key and certificate, the vault with the saved
@@ -322,8 +329,9 @@ docker exec klue-server klue-cli server keys add Mom --line 4470
 The server draws widgets for a phone's Home Screen and Lock Screen: `GET /widget.png`, a
 picture of some lines in the style, colors and size asked for. **Settings → Widgets → Make a
 widget**, or the widget button on a line or a Home tab, walks through the choices with a live
-preview and ends with a script for the phone's app. [widgets.md](widgets.md) has the steps
-for iPhone and Android, the options, and what to do when a widget doesn't show up.
+preview and ends with a script for an iPhone's app, or a link for an Android's. The
+[Telegram bot](#telegram) has the same wizard. [widgets.md](widgets.md) has the steps for
+each phone, the options, and what to do when a widget doesn't show up.
 
 Each widget has a key of its own, kept with the sub keys. It opens `/widget.png` for its own
 lines and nothing else on the server, and revoking it stops the widget at once. Widgets need
@@ -444,7 +452,7 @@ calls isn't counted as stopped: WE ties the internet to a suspended one.
 
 1. Make a bot with @BotFather and paste its token. The server checks it with Telegram before
    keeping it, and Settings shows the bot's name.
-2. Klue shows a link (`t.me/<bot>?start=<code>`) and a QR code, good for 10 minutes. Opening
+2. Klue shows a link (`t.me/<bot>?start=<code>`) and a QR code, good for 15 minutes. Opening
    it and pressing Start links that chat, and it appears in Settings by itself. Only linked
    chats get answers; anyone else is told the bot is private. More chats can be linked the
    same way, and removed from Settings.
@@ -457,10 +465,16 @@ The bot sends alerts as set up, and the daily report if it's turned on. It also 
   with a short summary under it, and buttons for the other tabs.
 - **WE**, **Vodafone**, **Orange**, **e&** (the carriers with lines): asks which line, with a
   button per line, then shows that line: an image of its numbers and bundles, the renewal
-  date, the balance, and buttons for **Usage graph**, **Refresh now** and **Back**.
+  date, the balance, and buttons for **Usage graph**, **Refresh now**, a widget of the line
+  and **Back**.
 - **Full report**: the PDF report, as a file.
+- **Widget**: a wizard for a widget of the chat's lines, in one message whose picture follows
+  every button. It ends with the script as a file, or the link on Android. The server first
+  tries the address it's given. Later it lists the chat's widgets, to send a script again or
+  revoke one. The chat a widget was made in is kept with its key, and the widget shows only
+  what that chat still sees: unlinked, it gets nothing.
 
-Commands: `/home`, `/report`, `/refresh`, `/help`. Messages use the server's language and
+Commands: `/home`, `/report`, `/widget`, `/refresh`, `/help`. Messages use the server's language and
 Telegram's formatting (bold figures, bars drawn with ▰▱, links), so they read well in the
 chat list and the notification as well as in full.
 
@@ -584,7 +598,8 @@ Everything the server sends says where it came from, with "Klue" linking to
   check the server's own certificate, so on a network someone else controls that key could be
   read: see [widgets.md](widgets.md#the-servers-address).
 - The server only makes requests to carriers, and to Telegram, mail servers and webhooks the
-  user set up. It never contacts klue.wkar.im or anything else.
+  user set up, and tries the address someone gives the bot's widget wizard. It never contacts
+  klue.wkar.im or anything else.
 
 ## How it's built
 

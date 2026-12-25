@@ -1,12 +1,14 @@
-//! The Telegram bot: alerts and the daily report, and a menu to look at Home, a carrier's
-//! lines, a line in full with its graphs, or the whole report as a PDF.
+//! The Telegram bot: alerts and the daily report, a menu to look at Home, a carrier's lines,
+//! a line in full with its graphs, or the whole report as a PDF, and a wizard for widgets.
 //!
 //! Only chats linked from the app (a one-time link from Settings → Telegram) get answers, and
 //! each sees only the lines Settings shares with it: in its menus, alerts and reports alike.
 //! It polls Telegram for messages, so the server needs no public web address of its own.
 
+pub mod widgets;
+
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -37,9 +39,14 @@ pub struct Telegram {
     codes: Mutex<HashMap<String, DateTime<Utc>>>,
     /// Captcha photos sent, by chat and message, to the captcha they ask about.
     captchas: Mutex<HashMap<(i64, i64), String>>,
+    /// Widgets being put together, by chat.
+    drafts: Mutex<widgets::Drafts>,
+    /// Keys of new widgets that no phone has fetched yet: their chat hears when one does.
+    waiting: Mutex<HashSet<String>>,
 }
 
 /// Telegram's Bot API for one token. `KLUE_TELEGRAM_API` points it elsewhere, for tests.
+#[derive(Clone)]
 struct Api {
     client: wreq::Client,
     base: String,
@@ -150,6 +157,7 @@ async fn set_commands(api: &Api) {
         let commands = json!([
             { "command": "home", "description": words::pick(lang, "Your Home lines at a glance", "خطوطك في الرئيسية في لمحة") },
             { "command": "report", "description": words::pick(lang, "The full report, as a PDF", "التقرير الكامل بصيغة PDF") },
+            { "command": "widget", "description": words::pick(lang, "A widget for your phone", "ويدجت لهاتفك") },
             { "command": "refresh", "description": words::pick(lang, "Check every line now", "تحديث كل الخطوط الآن") },
             { "command": "help", "description": words::pick(lang, "What this bot does", "ماذا يفعل هذا البوت") },
         ]);
@@ -186,12 +194,12 @@ fn footer(look: &Look) -> String {
     s + "</i>"
 }
 
-/// The keyboard under the chat: Home, the report, and each carrier with lines it sees.
+/// The keyboard under the chat: Home, the report, widgets, and each carrier with lines it sees.
 fn menu(state: &State, lang: Lang, chat: i64) -> Value {
     let data = super::shown_data(state);
     let lines = lines_of(state, chat).unwrap_or_default();
     let carriers: Vec<Value> = data.carriers().into_iter().filter(|c| data.accounts_for(*c).any(|a| lines.covers(&a.id))).map(|c| json!({ "text": words::carrier_name(c, lang) })).collect();
-    let mut rows = vec![vec![json!({ "text": home_button(lang) }), json!({ "text": report_button(lang) })]];
+    let mut rows = vec![vec![json!({ "text": home_button(lang) }), json!({ "text": report_button(lang) }), json!({ "text": widget_button(lang) })]];
     for chunk in carriers.chunks(4) {
         rows.push(chunk.to_vec());
     }
@@ -206,14 +214,24 @@ fn report_button(lang: Lang) -> &'static str {
     words::pick(lang, "📄 Full report", "📄 التقرير الكامل")
 }
 
+fn widget_button(lang: Lang) -> &'static str {
+    words::pick(lang, "🧩 Widget", "🧩 ويدجت")
+}
+
 async fn handle(state: &Arc<State>, api: &Api, update: &Value) -> Result<(), String> {
     if let Some(query) = update.get("callback_query") {
         let chat = query["message"]["chat"]["id"].as_i64().unwrap_or(0);
+        let data = query["data"].as_str().unwrap_or_default();
+        // The wizard answers its own buttons, some of them with a few words.
+        if let Some(action) = data.strip_prefix("w:")
+            && linked(state, chat)
+        {
+            return widgets::pressed(state, api, chat, query, action).await;
+        }
         let _ = api.call("answerCallbackQuery", json!({ "callback_query_id": query["id"] })).await;
         if !linked(state, chat) {
             return Ok(());
         }
-        let data = query["data"].as_str().unwrap_or_default();
         tracing::debug!("Telegram: chat {chat} pressed {}", data.split(':').next().unwrap_or_default());
         return pressed(state, api, chat, data).await;
     }
@@ -264,6 +282,8 @@ async fn handle(state: &Arc<State>, api: &Api, update: &Value) -> Result<(), Str
         send_home(state, api, chat, None).await
     } else if command == "/report" || is(report_button(Lang::En), report_button(Lang::Ar)) {
         send_report(state, api, chat).await
+    } else if matches!(command, "/widget" | "/widgets") || is(widget_button(Lang::En), widget_button(Lang::Ar)) {
+        widgets::open(state, api, chat).await
     } else if command == "/refresh" {
         // Only the lines this chat sees.
         let (s, all) = (state.clone(), lines_of(state, chat).is_some_and(|l| l.all()));
@@ -281,11 +301,13 @@ async fn handle(state: &Arc<State>, api: &Api, update: &Value) -> Result<(), Str
         api.call("sendMessage", json!({ "chat_id": chat, "text": checking })).await.map(|_| ())
     } else if let Some(carrier) = Carrier::ALL.into_iter().find(|c| is(words::carrier_name(*c, Lang::En), words::carrier_name(*c, Lang::Ar))) {
         send_carrier(state, api, chat, carrier).await
+    } else if !text.is_empty() && !command.starts_with('/') && widgets::waits_for_address(state, chat, message["reply_to_message"]["message_id"].as_i64()) {
+        widgets::address(state, api, chat, &text).await
     } else {
         let help = if lang == Lang::Ar {
-            format!("<b>Klue</b> يتابع خطوطك ويرسل التنبيهات هنا.\n\n🏠 <b>الرئيسية</b>: خطوطك في لمحة\n📄 <b>التقرير الكامل</b>: كل الخطوط ورسومها في ملف PDF\nوأزرار الشركات لرؤية خط بعينه.\n\n{}", footer(&look))
+            format!("<b>Klue</b> يتابع خطوطك ويرسل التنبيهات هنا.\n\n🏠 <b>الرئيسية</b>: خطوطك في لمحة\n📄 <b>التقرير الكامل</b>: كل الخطوط ورسومها في ملف PDF\n🧩 <b>ويدجت</b>: خطوطك على شاشة هاتفك\nوأزرار الشركات لرؤية خط بعينه.\n\n{}", footer(&look))
         } else {
-            format!("<b>Klue</b> keeps an eye on your lines and sends alerts here.\n\n🏠 <b>Home</b>: your lines at a glance\n📄 <b>Full report</b>: every line and its graphs, as a PDF\nand a button per carrier to see one line in full.\n\n{}", footer(&look))
+            format!("<b>Klue</b> keeps an eye on your lines and sends alerts here.\n\n🏠 <b>Home</b>: your lines at a glance\n📄 <b>Full report</b>: every line and its graphs, as a PDF\n🧩 <b>Widget</b>: your lines on your phone's Home Screen\nand a button per carrier to see one line in full.\n\n{}", footer(&look))
         };
         api.call("sendMessage", json!({ "chat_id": chat, "text": help, "parse_mode": "HTML", "reply_markup": menu(state, lang, chat), "disable_web_page_preview": true })).await.map(|_| ())
     }
@@ -439,6 +461,7 @@ async fn send_line(state: &Arc<State>, api: &Api, chat: i64, id: &str) -> Result
             { "text": words::pick(lang, "📈 Usage graph", "📈 رسم الاستخدام"), "callback_data": format!("graph:{id}") },
             { "text": words::pick(lang, "🔄 Check now", "🔄 تحديث الآن"), "callback_data": format!("check:{id}") },
         ],
+        [{ "text": words::pick(lang, "🧩 Make a widget of it", "🧩 ويدجت لهذا الخط"), "callback_data": format!("w:for:{id}") }],
         [{ "text": format!("{} {}", words::pick(lang, "⬅ All", "➡ كل خطوط"), words::carrier_name(account.carrier, lang)), "callback_data": format!("carrier:{}", account.carrier.id()) }],
     ]});
     photo(api, chat, png, caption, Some(buttons)).await

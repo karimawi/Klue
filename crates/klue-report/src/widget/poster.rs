@@ -113,16 +113,15 @@ impl Face<'_> {
         }
     }
 
-    fn chips(&self, c: &mut Pen, x: f32, y: f32, size: f32, apart: f32, plus: bool) -> f32 {
-        let t = text(size, 650, self.p.text);
+    fn chips(&self, c: &mut Pen, x: f32, y: f32, room: f32, size: f32, apart: f32, plus: bool) -> f32 {
         if self.q.ended {
-            return x + c.text(x, y, &self.q.foot, t);
+            return x + c.text(x, y, &self.q.foot, text(size, 650, self.p.text).within(room));
         }
+        let (amounts, size) = self.q.amounts(room, size, apart, plus);
         let mut at = x;
-        for row in self.q.rows(3) {
-            self.swatch(c, at, y, row.shade);
-            let sign = if plus && row.total.is_none() { "+" } else { "" };
-            at += 10.5 + c.text(at + 10.5, y, &format!("{sign}{}", row.left), t) + apart;
+        for (shade, says) in amounts {
+            self.swatch(c, at, y, shade);
+            at += 10.5 + c.text(at + 10.5, y, &says, text(size, 650, self.p.text)) + apart;
         }
         at
     }
@@ -143,6 +142,20 @@ impl Face<'_> {
             return max;
         }
         c.text(x, y, &self.q.money_alone, text(size, 750, self.p.text).within(max))
+    }
+
+    /// The money and the days to the renewal, or what stops the internet instead.
+    fn last_row(&self, c: &mut Pen, x: f32, right: f32, y: f32) {
+        let room = right - x;
+        if self.q.stopped {
+            self.alone(c, x, y, room, 12.0);
+            return;
+        }
+        let (says, size, days) = self.q.money_and_days(room);
+        let wide = c.text(x, y, says, text(size, 750, self.p.text).within(room));
+        if days {
+            self.days(c, right, y, room - 4.0 - wide);
+        }
     }
 
     fn money(&self) -> Option<(Row, Kind)> {
@@ -181,11 +194,8 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, size: Size, look: Colours) {
             f.logo(c, 124.0, 13.0, 20.0);
             number(c, &q.left, 14.0, 92.0, 130.0, 52.0, big);
             f.bar(c, 14.0, 102.0, 130.0, 6.0);
-            f.chips(c, 14.0, 124.0, 11.5, 8.0, true);
-            let wide = f.alone(c, 14.0, 145.0, 130.0, 12.0);
-            if !q.stopped {
-                f.days(c, 144.0, 145.0, 126.0 - wide);
-            }
+            f.chips(c, 14.0, 124.0, 130.0, 11.5, 8.0, true);
+            f.last_row(c, 14.0, 144.0, 145.0);
         }
         Size::W2x2 => {
             c.text(13.0, 28.0, &q.name, text(12.5, 650, tx).within(78.0));
@@ -194,10 +204,7 @@ pub(super) fn quota(c: &mut Pen, q: &Quota, size: Size, look: Colours) {
             c.text(13.0, 110.0, fitting(&[&q.of, &q.of_short], 11.5, 600, 104.0), of(11.5).within(104.0));
             f.bar(c, 13.0, 119.0, 104.0, 6.0);
             f.table(c, (13.0, 145.0, 104.0, 17.5), 11.0, false, &parts(q.rows(3)));
-            let wide = f.alone(c, 13.0, 206.0, 104.0, 12.0);
-            if !q.stopped {
-                f.days(c, 117.0, 206.0, 101.0 - wide);
-            }
+            f.last_row(c, 13.0, 117.0, 206.0);
         }
         Size::W4x2 => {
             c.text(15.0, 29.0, &q.name, text(13.0, 650, tx).within(190.0));
@@ -277,23 +284,26 @@ pub(super) fn band(c: &mut Pen, q: &Quota, look: Colours) {
     let side = 15.0;
     let half = w * 0.5;
     let right = w - side;
+    // What the name has, and what it leaves when the days go beside it.
+    let room = half - side - 12.0;
+    let days = if q.days_short.is_empty() { 0.0 } else { width(&q.days_short, 11.5, 600) + 7.0 };
     if h < 75.0 {
-        c.text(side, 18.0, &q.name, text(11.5, 650, tx).within(half - side - 12.0));
         let wide = number(c, &q.left, side, 49.0, 104.0, 23.0, f.p.number);
         c.text(side + wide + 4.0, 49.0, q.unit_name, text(11.0, 650, tx).faint(0.92));
         f.alone(c, half, 19.0, right - half - 22.0, 12.0);
         f.logo(c, right - 16.0, 7.0, 16.0);
         f.bar(c, half, 27.5, right - half, 5.0);
-        let end = f.chips(c, half, 49.0, 11.0, 5.5, false) - 5.5;
-        if end + 7.0 + width(&q.days_short, 11.5, 600) <= right {
+        let end = f.chips(c, half, 49.0, right - half, 11.0, 5.5, false) - 5.5;
+        let after = end + days <= right;
+        let name = c.text(side, 18.0, &q.name, text(11.5, 650, tx).within(if after { room } else { room - days }));
+        if after {
             f.days(c, right, 49.0, right - end);
         } else {
-            f.days(c, half - 12.0, 18.0, half - side - 24.0 - width(&q.name, 11.5, 650));
+            f.days(c, half - 12.0, 18.0, room - 12.0 - name);
         }
         return;
     }
     let big = h > 95.0;
-    c.text(side, if big { 25.0 } else { 21.0 }, &q.name, text(12.5, 650, tx).within(130.0));
     let tall = if big {
         48.0
     } else if h > 84.0 {
@@ -309,10 +319,16 @@ pub(super) fn band(c: &mut Pen, q: &Quota, look: Colours) {
     f.alone(c, half, if big { 25.0 } else { 24.0 }, right - half - 24.0, 13.0);
     f.bar(c, half, h * 0.5 + if big { 2.0 } else { 1.0 }, right - half, 6.0);
     let y = h - if big { 14.0 } else { 11.0 };
-    let end = f.chips(c, half, y, 11.0, 7.0, false);
-    // On a narrow phone widget the days stay by the name, out of the amounts' way.
-    if w < 300.0 {
-        f.days(c, half - 12.0, if big { 25.0 } else { 21.0 }, half - side - 24.0 - width(&q.name, 12.5, 650).min(130.0));
+    let narrow = w < 300.0;
+    let end = f.chips(c, half, y, right - half - if narrow { 0.0 } else { days }, 11.0, 7.0, false);
+    // On a narrow phone widget the days stay by the name, out of the amounts' way. A long name
+    // keeps its row where the amounts leave them room.
+    let beside = narrow && (width(&q.name, 11.0, 650) + days <= room || end - 7.0 + days > right);
+    let name = text(12.5, 650, tx).within(if beside { room - days } else { room.min(130.0) });
+    let top = if big { 25.0 } else { 21.0 };
+    let wide = c.text(side, top, &q.name, name);
+    if beside {
+        f.days(c, half - 12.0, top, room - 12.0 - wide);
     } else {
         f.days(c, right, y, right - end + 6.0);
     }
