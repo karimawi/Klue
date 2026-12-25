@@ -8,9 +8,10 @@ This is a beta. If something looks off, please open an issue.
 - Get the link to your phone with a QR code: press Show QR code on the wizard's last page and scan it. It stays hidden until you do, since the widget's key is in it
 - Newer iPhones may have refused to connect to Klue Server because its certificate was valid for a century. Phones now get one within Apple's limit, and the server renews it by itself. Your key and the scripts you've made stay the same
 - Lock Screen widgets can be Tank or Poster in the wizard, each shown as it will look, and the colors stay open for the same script on the Home Screen
+- Text in the smaller widgets no longer overlaps. Long amounts, money you owe and long names each keep to their own space, which showed most at 4 × 3 with several lines
 - `klue-cli widgets` prints the link for Android's sizes, and for an iPhone's with `--link`
 - The widget guide has apps to try on Android, how to put a domain in front of the server, and what to check when a widget works on one iPhone and not on another
-- The bot's wizard and the new certificate come with the server, so update yours to 0.9.1 too
+- The bot's wizard, the new certificate and the widgets' pictures come from the server, so update yours to 0.9.1 too
 
 <!-- The app's update dialog stops here. -->
 

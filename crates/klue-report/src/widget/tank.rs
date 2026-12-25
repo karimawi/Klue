@@ -100,17 +100,16 @@ impl Face<'_> {
     }
 
     /// The parts' amounts in a row, or what's wrong when there's nothing left.
-    fn chips(&self, c: &mut Pen, x: f32, y: f32) {
-        let t = text(11.5, 650, self.ink);
+    fn chips(&self, c: &mut Pen, x: f32, right: f32, y: f32) {
         if self.q.ended {
-            c.text(x, y, &self.q.foot, t);
+            c.text(x, y, &self.q.foot, text(11.5, 650, self.ink).within(right - x));
             return;
         }
+        let (amounts, size) = self.q.amounts(right - x, 11.5, 8.0, true);
         let mut at = x;
-        for row in self.q.rows(3) {
-            self.swatch(c, at, y, row.shade);
-            let plus = if row.total.is_none() { "+" } else { "" };
-            at += 18.5 + c.text(at + 10.5, y, &format!("{plus}{}", row.left), t);
+        for (shade, says) in amounts {
+            self.swatch(c, at, y, shade);
+            at += 18.5 + c.text(at + 10.5, y, &says, text(size, 650, self.ink));
         }
     }
 
@@ -154,8 +153,11 @@ impl Face<'_> {
         if self.q.stopped {
             return self.foot(c, x, y, right - x);
         }
-        let wide = c.text(x, y, &self.q.money_alone, text(12.0, 750, self.ink));
-        self.days(c, right, y, right - x - 4.0 - wide);
+        let (says, size, days) = self.q.money_and_days(right - x);
+        let wide = c.text(x, y, says, text(size, 750, self.ink).within(right - x));
+        if days {
+            self.days(c, right, y, right - x - 4.0 - wide);
+        }
     }
 
     fn draw(&self, c: &mut Pen, place: Place) {
@@ -166,7 +168,7 @@ impl Face<'_> {
                 self.head(c, 14.0, top, 20.0, 12.5, w - 55.0);
                 let (ys, rest) = flow(h - 14.0, &[(12.0, 19.0), (11.5, 18.0), (12.0, 16.0)], level, 6.5);
                 self.last_row(c, 14.0, w - 14.0, ys[0]);
-                self.chips(c, 14.0, ys[1]);
+                self.chips(c, 14.0, w - 14.0, ys[1]);
                 self.of(c, 14.0, ys[2], 12.0, w - 28.0);
                 self.hero(c, 14.0, rest, top + 26.0, 48.0, w - 28.0);
             }
@@ -249,7 +251,7 @@ impl Face<'_> {
                 let (ys, rest) = flow(h - if big { 14.0 } else { 11.0 }, lines, level, 6.5);
                 self.last_row(c, 12.0, w - 12.0, ys[0]);
                 if big {
-                    self.chips(c, 12.0, ys[1]);
+                    self.chips(c, 12.0, w - 12.0, ys[1]);
                 }
                 self.of(c, 12.0, ys[ys.len() - 1], 11.5, w - 24.0);
                 self.hero(c, 12.0, rest, top + 25.0, if big { 50.0 } else { 34.0 }, w - 24.0);
