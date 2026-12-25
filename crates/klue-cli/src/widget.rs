@@ -32,7 +32,8 @@ use crate::{
 pub enum WidgetsCommand {
     /// The widgets made, and when a phone last fetched each.
     List,
-    /// Make a widget, and print the script to paste into Scriptable on the phone.
+    /// Make a widget, and print what to paste on the phone: the script for Scriptable on an
+    /// iPhone, or the link for Better URL Image Widget on Android.
     Make {
         /// The lines it shows, up to 6. Several need a large size: large, or 4x3 on Android.
         #[arg(required = true, value_name = "LINE")]
@@ -45,7 +46,7 @@ pub enum WidgetsCommand {
         #[command(flatten)]
         script: ScriptArgs,
     },
-    /// Print a widget's script again.
+    /// Print a widget's script or link again.
     Script {
         /// The widget: its name, or its number in the list.
         widget: String,
@@ -108,10 +109,11 @@ pub struct ScriptArgs {
     /// Where the phone reaches the server; the address klue-cli uses if left out.
     #[arg(long = "phone-address", value_name = "ADDRESS")]
     address: Option<String>,
-    /// The picture's link instead of the script, for an app that shows one from a link.
+    /// The picture's link for an iPhone's sizes too, instead of the script. Android's always get
+    /// the link.
     #[arg(long)]
     link: bool,
-    /// A file for the script, instead of printing it.
+    /// A file for it, instead of printing it.
     #[arg(long, short, value_name = "FILE")]
     output: Option<PathBuf>,
     /// Replace the file if it's there.
@@ -263,10 +265,12 @@ fn print(ctx: &Ctx, view: &View, k: &SubKey, address: &Address, args: &ScriptArg
     let widget = k.widget.clone().unwrap_or_default();
     let names = names(view, &widget);
     let script = Script { widget: &widget, names: &names, address: &address.base, key: &k.secret, own_certificate: address.own_certificate };
-    let text = if args.link { script.link() } else { script.text() };
+    let android = widget.size.is_android();
+    let link = args.link || android;
+    let text = if link { script.link() } else { script.text() };
     if let Some(file) = &args.output {
         if let Some(path) = save(Some(file), "klue-widget.js", text.as_bytes(), args.force)? {
-            ctx.done(json!({ "id": k.id, "name": k.name, "widget": widget, "file": path }), &format!("Saved the script of \"{}\" to {}.", k.name, path.display()));
+            ctx.done(json!({ "id": k.id, "name": k.name, "widget": widget, "file": path }), &format!("Saved the {} of \"{}\" to {}.", if link { "link" } else { "script" }, k.name, path.display()));
         }
         return Ok(());
     }
@@ -276,14 +280,15 @@ fn print(ctx: &Ctx, view: &View, k: &SubKey, address: &Address, args: &ScriptArg
     }
     // The script or the link alone goes to standard output, to copy or pipe.
     println!("{text}");
-    if args.link {
-        eprintln!("Paste this into an app that shows a picture from a link, such as Better URL Image Widget on Android, at {}.", widget.size.id());
-        if address.own_certificate {
-            eprintln!("Turn on its option to accept untrusted certificates: the server makes its own.");
-        }
-    } else if widget.size.is_android() {
-        eprintln!("Paste this into a new script in Scriptable for Android, then add its {} widget and choose the script. With --link you get the picture's link instead, for simpler apps.", widget.size.id());
-    } else {
+    if android {
+        eprintln!("Paste this into Better URL Image Widget as its URL, with a Scaling that fits the whole picture, and stretch the widget to {}.", widget.size.id());
+    } else if link {
+        eprintln!("Paste this into an app that shows a picture from a link.");
+    }
+    if link && address.own_certificate {
+        eprintln!("Turn on \"Accept untrusted SSL certificates\" in the app: the server makes its own.");
+    }
+    if !link {
         eprintln!("Paste this into a new script in Scriptable, then add a {} Scriptable widget and choose the script in its settings.", widget.size.id());
     }
     eprintln!("Its key gets this widget's picture and nothing else. klue-cli widgets remove \"{}\" revokes it.", k.name);

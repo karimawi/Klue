@@ -4,10 +4,10 @@ This is a beta. If something looks off, please open an issue.
 
 ## New in 0.9.1
 - Make widgets in Klue Server's Telegram bot: send /widget, or press the button under a line. It's the app's wizard in one message, with a picture of your own lines that changes with every button, and it ends with the script or the link right on the phone that needs it. Each chat makes widgets of the lines you share with it and no others
-- Widgets on Android from a link. Scriptable for Android was slow and stretched the picture, so the wizard now gives you a link to paste into an app that shows a picture from one, such as Better URL Image Widget. If the corners show, add &corner=0 to the link
+- Widgets on Android from a link. Scriptable for Android was slow and stretched the picture, so the wizard now uses Better URL Image Widget, free on Google Play, with steps for each of its settings. If the corners show, add &corner=0 to the link
 - Newer iPhones may have refused to connect to Klue Server because its certificate was valid for a century. Phones now get one within Apple's limit, and the server renews it by itself. Your key and the scripts you've made stay the same
 - Lock Screen widgets can be Tank or Poster in the wizard, each shown as it will look, and the colors stay open for the same script on the Home Screen
-- `klue-cli widgets` prints the link with `--link`
+- `klue-cli widgets` prints the link for Android's sizes, and for an iPhone's with `--link`
 - The widget guide has apps to try on Android, how to put a domain in front of the server, and what to check when a widget works on one iPhone and not on another
 - The bot's wizard and the new certificate come with the server, so update yours to 0.9.1 too
 

@@ -84,23 +84,44 @@ pub fn phone_steps(size: Size, name: &str, local: bool, own_certificate: bool, f
     let mut steps: Vec<String> = Vec::new();
     let mut step = |en: String, arabic: String| steps.push(if ar { arabic } else { en });
     if size.is_android() {
+        // What the app calls its settings, as it does in every language.
+        const CERTIFICATES: &str = "Accept untrusted SSL certificates";
         let cells = self::size(size, lang);
-        step(
-            "Install an app that shows a picture from a link on the Home Screen, such as Better URL Image Widget. It's free on Google Play.".into(),
-            "ثبّت تطبيقًا يعرض صورة من رابط على الشاشة الرئيسية، مثل Better URL Image Widget. هو مجاني على Google Play.".into(),
-        );
+        step("Install Better URL Image Widget from Google Play. It's free.".into(), "ثبّت Better URL Image Widget من Google Play. هو مجاني.".into());
         match from {
             From::Computer => step("Send the link to your phone, in a message to yourself for example, and copy it there.".into(), "أرسل الرابط إلى هاتفك، في رسالة إلى نفسك مثلًا، وانسخه هناك.".into()),
             From::Chat => step("Copy the link with the button below.".into(), "انسخ الرابط بالزر بالأسفل.".into()),
         }
         step(
-            format!("Add the app's widget to the Home Screen at {cells}, paste the link into it, and set it to show the whole picture without stretching it, and to refresh every 15 minutes or so."),
-            format!("أضف ويدجت التطبيق إلى الشاشة الرئيسية بمساحة {cells}، والصق الرابط فيه، واضبطه ليعرض الصورة كاملة دون تمديد، ويتحدث كل 15 دقيقة تقريبًا."),
+            "Touch and hold the Home Screen, open Widgets, and add Better URL Image Widget. It opens its settings.".into(),
+            "اضغط مطولًا على الشاشة الرئيسية، وافتح الويدجت (الأدوات)، وأضف Better URL Image Widget. ستفتح إعداداته.".into(),
         );
         if own_certificate {
-            step("Turn on its option to accept untrusted certificates: your server makes its own.".into(), "فعّل فيه خيار قبول الشهادات غير الموثوقة: خادمك يصنع شهادته بنفسه.".into());
+            step(
+                format!("Tap \"URL\" and paste the link. Below it, turn on \"{CERTIFICATES}\": your server makes its own."),
+                format!("اضغط \"URL\" والصق الرابط. وتحته فعّل \"{CERTIFICATES}\": خادمك يصنع شهادته بنفسه."),
+            );
+        } else {
+            step("Tap \"URL\" and paste the link.".into(), "اضغط \"URL\" والصق الرابط.".into());
         }
-        step("If the widget's corners show, add &corner=0 to the end of the link.".into(), "إن ظهرت أركان الويدجت، فأضف \u{200E}&corner=0\u{200E} إلى آخر الرابط.".into());
+        step(
+            "Under \"Scaling\", pick one that fits the whole picture: \"Fill and Center\" cuts its edges off. \"Update Schedule\" is how often it asks for a new one.".into(),
+            "من \"Scaling\" اختر ما يعرض الصورة كاملة (Fit): الخيار \"Fill and Center\" يقص أطرافها. و\"Update Schedule\" هو كل كم من الوقت يطلب صورة جديدة.".into(),
+        );
+        if local {
+            step(
+                "If Android asks to let the app find devices on your local network, allow it.".into(),
+                "إن طلب أندرويد السماح للتطبيق بالوصول إلى الأجهزة على الشبكة المحلية، فاسمح له.".into(),
+            );
+        }
+        step(
+            format!("Back on the Home Screen, touch and hold the widget and stretch it to {cells}. It starts smaller."),
+            format!("على الشاشة الرئيسية اضغط مطولًا على الويدجت ومدّه إلى {cells}، فهو يبدأ أصغر."),
+        );
+        step(
+            "If its corners show, add the widget again with &corner=0 at the end of the link.".into(),
+            "إن ظهرت أركانه، فأضف الويدجت من جديد وفي آخر الرابط \u{200E}&corner=0\u{200E}.".into(),
+        );
         return steps;
     }
     step("Get Scriptable from the App Store on your iPhone. It's free.".into(), "نزّل Scriptable على الآيفون من App Store. هو مجاني.".into());
@@ -145,4 +166,25 @@ pub fn phone_steps(size: Size, name: &str, local: bool, own_certificate: bool, f
         From::Chat => step("Tap the widget while you're still editing, and choose this script for it.".into(), "اضغط على الويدجت وأنت في وضع التعديل، وفي خانة Script اختر هذا السكربت.".into()),
     }
     steps
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_steps_name_the_apps_own_settings() {
+        for lang in [Lang::En, Lang::Ar] {
+            for from in [From::Computer, From::Chat] {
+                let steps = |local, own| phone_steps(Size::W4x2, "", local, own, from, lang);
+                let own = steps(false, true).join("\n");
+                for says in ["Better URL Image Widget", "\"URL\"", "\"Accept untrusted SSL certificates\"", "\"Scaling\"", "\"Update Schedule\"", "4 × 2", "&corner=0"] {
+                    assert!(own.contains(says), "{says}\n{own}");
+                }
+                // With a domain the phone checks the certificate as usual.
+                assert!(!steps(false, false).join("\n").contains("untrusted"));
+                assert_eq!(steps(true, true).len(), steps(false, true).len() + 1);
+            }
+        }
+    }
 }

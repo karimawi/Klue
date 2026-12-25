@@ -55,8 +55,6 @@ const GUIDE: &str = "https://github.com/karimawi/klue/blob/main/docs/widgets.md"
 const SERVER_GUIDE: &str = "https://github.com/karimawi/klue/blob/main/docs/server.md";
 const IPHONE_APP: &str = "https://apps.apple.com/app/scriptable/id1405459188";
 const ANDROID_APP: &str = "https://play.google.com/store/apps/details?id=com.yktp.betterurlimagewidget";
-/// Another developer's app, which runs the script on Android.
-const ANDROID_SCRIPTS: &str = "https://uuoxz.github.io/Scriptable/";
 /// What [`Msg::Copy`] copies, beside the script.
 const LINK: &str = "link";
 
@@ -790,7 +788,7 @@ fn phone<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
     let Some(script) = &w.script else { return Space::new().into() };
     let android = w.widget.size.is_android();
     let copied = settings::words(ctx.lang).copied;
-    // An Android's app takes the picture's link, an iPhone's the script.
+    // Better URL Image Widget takes the picture's link, Scriptable the script.
     let (what, says, app) = if android { (LINK, s.copy_link, ANDROID_APP) } else { ("", s.copy_script, IPHONE_APP) };
     let done = w.copied == Some(what);
     let copy = button(ctx.row(vec![ctx.icon(if done { Icon::Check } else { Icon::Copy }, 15.0, p.on), ctx.text(if done { copied } else { says }, 14.0, Weight::ExtraBold, p.on).into()]).spacing(8).align_y(Alignment::Center))
@@ -822,11 +820,7 @@ fn phone<'a>(ctx: &Ctx<'a>, w: &'a Wizard) -> El<'a> {
     };
     let state = container(state).padding([11, 13]).width(Length::Fill).align_x(ctx.start()).style(move |_| theme::outlined(if fetched { theme::fade(OK, 0.1) } else { p.sf }, if fetched { theme::fade(OK, 0.5) } else { p.dvs }, 10.0));
     let mut page = column![top, hline(p.dvs, 1.0), steps, state].spacing(16).width(Length::Fill);
-    if android {
-        let script = ctx.outline(if w.copied == Some("") { copied } else { s.copy_script }, Some(wrap(Msg::Copy(""))));
-        let buttons = ctx.row(vec![script.into(), ctx.outline(s.save_script, Some(wrap(Msg::Save))).into(), link(ctx, s.get_app, ANDROID_SCRIPTS)]).spacing(8).align_y(Alignment::Center);
-        page = page.push(column![note(ctx, Icon::FileText, s.android_script), gap(10.0), buttons].align_x(ctx.start()));
-    } else {
+    if !android {
         page = page.push(note(ctx, Icon::Cloud, s.icloud_hint));
     }
     page.push(note(ctx, Icon::Key, s.key_note)).push(link(ctx, s.guide, GUIDE)).into()

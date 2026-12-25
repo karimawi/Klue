@@ -57,25 +57,40 @@ One script works at every size: the widget takes the size you add. The script as
 
 ## On Android
 
-Android has no Scriptable of its own, but the widget is a picture at a link, and any app that shows one on the Home Screen will do. Copy the link from the wizard's last page and paste it into the app.
+The wizard gives you a link for [Better URL Image Widget](https://play.google.com/store/apps/details?id=com.yktp.betterurlimagewidget), which is free on Google Play and shows the picture at a link.
 
-| App | Price | Klue Server's own certificate | Good to know |
-| --- | --- | --- | --- |
-| [Better URL Image Widget](https://play.google.com/store/apps/details?id=com.yktp.betterurlimagewidget) | Free | Yes, with its option for untrusted certificates | Refreshes on a schedule and when you unlock the phone. Try this one first |
-| [Web Image Widget](https://play.google.com/store/apps/details?id=com.ibuffed.webimagewidget) | Free | Probably not: use a [domain](#a-domain) | Tap twice to refresh. Last updated in 2023 |
-| [KWGT](https://play.google.com/store/apps/details?id=org.kustom.widget) | Free, with ads | Probably not: use a domain | A widget maker: add an image with the link as its source. More work, and web images can be slow to refresh |
-| [Tasker](https://play.google.com/store/apps/details?id=net.dinglisch.android.taskerm) | Paid | Probably not: use a domain | A task with Widget v2 and an Image, run every 15 minutes |
+1. Get the link to the phone: send it to yourself, and copy it there. From the Telegram bot, press **Copy the link**.
+2. Touch and hold the Home Screen, open **Widgets**, and add Better URL Image Widget. It opens its settings.
+3. Set these:
 
-Then:
+   | Setting | What to choose |
+   | --- | --- |
+   | URL | Paste the link |
+   | Accept untrusted SSL certificates | On, unless the server has [a domain](#a-domain) |
+   | Scaling | One that fits the whole picture. "Fill and Center", which it starts with, cuts its edges off |
+   | Update Schedule | How often it asks for a new picture. It starts with every hour |
+   | Update on screen unlock | On for a new picture each time you unlock the phone. The app then keeps running, shows a notification and uses more battery |
 
-1. Add the app's widget to the Home Screen at the size you picked, and paste the link.
-2. Set it to show the whole picture without stretching it. It may be called "fit" or "center inside".
-3. Have it refresh every 15 minutes or so.
-4. If the corners show as a square around the widget, add `&corner=0` to the end of the link: the picture then fills its corners, for the app or Android to round.
+4. If Android asks to let the app find devices on your local network, allow it.
+5. Back on the Home Screen, touch and hold the widget and stretch it to the size you picked: it starts at 1 × 1.
 
-These are other people's apps, and Klue hasn't been tried with each of them on every phone. If one shows the widget badly, please [open an issue](https://github.com/karimawi/klue/issues) and say which app and phone it is.
+If the corners show as a square around the widget, add it again with `&corner=0` at the end of the link: the picture then fills its corners, for Android to round.
 
-There's a script as well, for [Scriptable for Android](https://uuoxz.github.io/Scriptable/): a separate project by another developer that runs scripts written for Scriptable, installed from an APK on its website. It can stretch the picture and be slow to answer.
+The link has the widget's key in it, so anyone who has it can see the widget. If it gets out, revoke the widget in Settings → Widgets.
+
+### Other apps
+
+Any app that shows a picture from a link will do. These may not accept the server's own certificate, so they probably need a [domain](#a-domain):
+
+| App | Price | Good to know |
+| --- | --- | --- |
+| [Web Image Widget](https://play.google.com/store/apps/details?id=com.ibuffed.webimagewidget) | Free | Tap twice to refresh. Last updated in 2023 |
+| [KWGT](https://play.google.com/store/apps/details?id=org.kustom.widget) | Free, with ads | A widget maker: add an image with the link as its source. More work, and web images can be slow to refresh |
+| [Tasker](https://play.google.com/store/apps/details?id=net.dinglisch.android.taskerm) | Paid | A task with Widget v2 and an Image, run every 15 minutes |
+
+These are other people's apps. If one shows the widget badly, please [open an issue](https://github.com/karimawi/klue/issues) and say which app and phone it is.
+
+Klue 0.9.0 gave Android a script for Scriptable for Android. Widgets made that way keep working.
 
 ## The server's address
 
@@ -144,11 +159,11 @@ What the link leaves out is as you chose it in the wizard, and `size` takes the 
 
 ## From a terminal
 
-[klue-cli](cli.md#widgets) makes the same scripts:
+[klue-cli](cli.md#widgets) makes the same scripts and links:
 
 ```sh
 klue-cli widgets make home --style poster --look dark -o klue-widget.js
-klue-cli widgets make home --size 4x2 --link     # the picture's link, for Android
+klue-cli widgets make home --size 4x2     # Android: the link
 ```
 
 ## When something's wrong
