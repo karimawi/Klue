@@ -78,7 +78,8 @@ pub(super) struct Quota {
     /// The line at the bottom: the renewal, or what's wrong.
     pub foot: String,
     pub mark: Option<Mark>,
-    /// Drawn in the warning colours.
+    /// Below one of the line's alert limits: drawn in the warning colours, as in the app.
+    /// What else is wrong is said in words, with a sign.
     pub low: bool,
     pub ended: bool,
     /// The internet won't work until its landline is back. Said even where there's no room
@@ -221,11 +222,10 @@ impl Quota {
         let early = runs_out.filter(|out| renews.is_none_or(|r| r - *out >= Duration::hours(24)));
         let mut mark = None;
         let mut foot = renews_text.clone();
-        let mut low = account.alert_for(b, true).is_triggered(b);
+        let low = account.alert_for(b, true).is_triggered(b);
         let mut warn = |text: String| {
             foot = text;
             mark = Some(Mark::Warning);
-            low = true;
         };
         let stopped = usage.landline_stopped().filter(|_| !expired && !gone);
         if expired {

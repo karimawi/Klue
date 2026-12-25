@@ -36,6 +36,8 @@ A chat makes widgets of the lines it sees and no others. If you stop sharing a l
 
 Each comes in **Light** and **Dark**, in Klue's colors, and **Carrier** and **Carrier, dark**, in the line's carrier's.
 
+A tank turns to its warning colors when the line drops below one of its alert limits, as it does in the app. Anything else, like running out before the renewal, is said in words with a sign beside them, and the colors stay as they are.
+
 | Size | Where | Lines |
 | --- | --- | --- |
 | Small, Medium | iPhone Home Screen | 1 |

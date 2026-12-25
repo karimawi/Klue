@@ -8,7 +8,7 @@ use klue_core::{
     Bundle, BundleKind, BundleState, Carrier, Fee, FetchError, Landline, LandlineState, LineType, Unit,
     history::History,
     stats::{Day, Ledger, local_date},
-    store::{Clock, Lang},
+    store::{BundleAlert, Clock, Lang, ThresholdMode},
     widget::{By, Colours, Show, Size, Style, Widget},
 };
 
@@ -337,6 +337,28 @@ fn whats_wrong_is_said() {
     let mut new = HOME.line(Lang::En);
     new.usage = None;
     assert!(small("new", &new)[0].contains("Not refreshed"));
+}
+
+/// The warning colours are for the alert limits, as in the app: running out before the renewal
+/// is only said.
+#[test]
+fn only_an_alert_limit_changes_the_colours() {
+    // Half gone in four days.
+    let fast = Made { started: 4, renews: 26, ..HOME }.line(Lang::En);
+    let mut limited = fast.clone();
+    let main = limited.main_bundle().unwrap().key.clone();
+    limited.alerts.bundles.insert(main, BundleAlert { enabled: true, value: 60.0, mode: ThresholdMode::Percent, more: Vec::new() });
+    let mut stopped = HOME.line(Lang::En);
+    stopped.usage.as_mut().unwrap().landline = Some(Landline { state: LandlineState::Ended, package: None, package_ar: None, renews_at: None, recharge: None });
+    for look in Colours::ALL {
+        let p = palette::tank(Carrier::We, *look);
+        for (name, line, says, low) in [("fast", &fast, ">Runs out ", false), ("limited", &limited, ">Runs out ", true), ("stopped", &stopped, ">Renew WE Ardy<", false)] {
+            let svg = draw(&format!("colours-{name}-{}", look.id()), &Widget { look: *look, ..Default::default() }, &[line]);
+            assert!(svg.contains(says), "{name}");
+            assert_eq!(svg.contains(p.low[0]), low, "{name} {}", look.id());
+            assert!(low || svg.contains(p.layers[0]), "{name} {}", look.id());
+        }
+    }
 }
 
 #[test]
